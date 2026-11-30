@@ -2,7 +2,7 @@
 <!--
   Oskaron chat: eigene Oberflaeche fuer Oskaron Nano, laeuft lokal.
   Wird von llama-server ausgeliefert (llama-server --path ui) und spricht mit dessen
-  OpenAI-kompatibler Schnittstelle unter /v1/chat/completions (gleicher Rechner, kein Internet).
+  Chat-Schnittstelle unter /v1/chat/completions (gleicher Rechner, kein Internet).
   Chats und Einstellungen liegen nur im Browser (localStorage) auf diesem Rechner.
   Zum Testen mit einer anderen Schnittstelle: index.html?api=http://localhost:11434&model=<name>
   Keine externen Schriften, Skripte oder Tracker. Lizenz: Apache 2.0.
@@ -14,184 +14,424 @@
 <title>Oskaron</title>
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0b0c">
-<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="icon" id="symbolbild" type="image/svg+xml">
 <style>
+  /* Richtung (unslop, 30.11.2026): ein eigenes Geraet auf dem Schreibtisch. Neutrale dunkle Stufen; Blau nur fuer Logo, Schreibmarke und Tastaturfokus.
+     Feste Werte: Abstaende im 4er-Raster, Schrift 12/13/15/16/28, Gewichte 400/500 (Wortmarke 600), Radien 8/12/16 (Eingabe 24). */
   :root {
     color-scheme: dark;
-    --bg: #0b0b0c; --text: #f5f5f7; --muted: #98989d; --faint: #6e6e73; --line: #232326; --soft: #141416; --raise: #18181b;
-    --accent: #2997ff; --bad: #ff6961;
-    --e: cubic-bezier(.2, .8, .2, 1);
+    --bg: #0b0b0c; --side: #101011; --s1: #151516; --raise: #19191b; --s2: #202023; --s3: #2a2a2e; --s4: #3c3c42;
+    --line: rgba(237,237,237,.08); --line2: rgba(237,237,237,.16);
+    --text: #ededed; --muted: #a1a1a6; --faint: #919197;
+    --accent: #2997ff; --good: #4cc38a; --warn: #d9a441; --bad: #e5686c;
+    --e: cubic-bezier(.22, 1, .36, 1);
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.55; overflow: hidden;
+  body { margin: 0; display: flex; overflow: hidden; background: var(--bg); color: var(--text); font-size: 15px; line-height: 24px;
          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
-         -webkit-font-smoothing: antialiased; display: flex; }
-  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+         -webkit-font-smoothing: antialiased; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
   button, select, textarea, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  svg { display: block; flex: none; }
   [hidden] { display: none !important; }
-
-  /* Seitenleiste mit Chatverlauf */
-  aside { width: 272px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg);
-          transition: margin-left .3s var(--e), transform .3s var(--e); z-index: 30; }
-  body.zu aside { margin-left: -272px; }
-  .side-top { display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 14px 0 18px; flex: none; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.05rem; letter-spacing: -0.01em; }
-  .brand img { width: 26px; height: 26px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
+  body.start, body.start * { transition: none !important; }
   .gap { flex: 1; }
-  .neu { margin: 4px 14px 12px; display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border-radius: 12px;
-         border: 1px solid var(--line); background: var(--soft); cursor: pointer; font-size: .9rem; transition: border-color .15s, transform .12s; }
-  .neu:hover { border-color: var(--muted); }
-  .neu:active { transform: scale(.97); }
+  .nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Seitenleiste */
+  aside { width: 264px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--side); z-index: 30; }
+  body.zu aside { margin-left: -264px; visibility: hidden; }
+  body:not(.zu) #aufklappen, body:not(.zu) #neuKopf { display: none; }
+  .side-top { flex: none; display: flex; align-items: center; height: 56px; padding: 0 12px 0 20px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+  .brand img { width: 20px; height: 20px; }
+  .neuchat, .zeile, .chat .auf { font-size: 13px; line-height: 20px; }
+  .neuchat { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; margin: 0 8px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font-weight: 500;
+             transition: background-color .15s, transform .12s var(--e); }
+  @media (hover: hover) { .neuchat:hover { background: var(--s2); } }
+  .neuchat svg, .zeile svg { margin: 0 2px; }
   .liste { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
-  .gruppe { font-size: .72rem; color: var(--faint); padding: 14px 10px 6px; }
-  .chat { position: relative; display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px;
-          padding: 9px 36px 9px 10px; font-size: .88rem; color: var(--muted); cursor: pointer; transition: background-color .15s, color .15s; }
-  .chat span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat:hover { background: var(--soft); color: var(--text); }
-  .chat.an { background: var(--line); color: var(--text); }
-  .chat .weg { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border-radius: 8px; border: 0;
-               background: none; color: var(--faint); cursor: pointer; opacity: 0; display: grid; place-items: center; transition: opacity .15s, color .15s, background-color .15s; }
-  .chat:hover .weg, .chat.an .weg, .chat .weg:focus-visible { opacity: 1; }
-  .chat .weg:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
-  .chat.rein { animation: rein .35s var(--e) both; }
-  .leer { color: var(--faint); font-size: .85rem; padding: 12px 10px; }
-  .side-bottom { border-top: 1px solid var(--line); padding: 10px 8px; flex: none; }
-  .zeile { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 10px; padding: 9px 10px;
-           font-size: .88rem; color: var(--muted); cursor: pointer; transition: background-color .15s, color .15s; }
-  .zeile:hover { background: var(--soft); color: var(--text); }
+  .suche { position: relative; flex: none; margin: 8px 8px 0; }
+  .suche svg { position: absolute; left: 14px; top: 10px; color: var(--faint); pointer-events: none; }
+  .suche input { width: 100%; height: 36px; padding: 0 12px 0 40px; font-size: 13px; background: var(--s1); border: 1px solid transparent; border-radius: 8px; outline: none; transition: border-color .15s; }
+  .suche input:focus { border-color: var(--line2); }
+  .suche input::placeholder { color: var(--faint); }
+  .gruppe { padding: 24px 12px 8px; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .leer { padding: 24px 12px 0; font-size: 13px; color: var(--faint); }
+  .chat { display: flex; align-items: center; height: 36px; margin-bottom: 2px; border-radius: 8px; color: var(--muted); transition: background-color .15s, color .15s; }
+  .chat .auf { flex: 1; min-width: 0; height: 36px; padding: 0 4px 0 12px; text-align: left; background: none; border: 0; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (hover: hover) { .chat:hover { background: var(--s1); color: var(--text); } }
+  .chat.an { background: var(--s2); color: var(--text); }
+  .chat .weg { flex: none; width: 28px; height: 28px; margin-right: 4px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--faint); opacity: 0; transition: opacity .15s, color .15s, background-color .15s; }
+  .chat.an .weg, .chat .weg:focus-visible { opacity: 1; }
+  @media (hover: hover) { .chat:hover .weg { opacity: 1; } }
+  @media (hover: hover) { .chat .weg:hover { color: var(--bad); background: var(--s3); } }
+  .chat .ren { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--faint); opacity: 0; transition: opacity .15s, color .15s, background-color .15s; }
+  .chat.an .ren, .chat .ren:focus-visible { opacity: 1; }
+  @media (hover: hover) { .chat:hover .ren { opacity: 1; } }
+  @media (hover: hover) { .chat .ren:hover { color: var(--text); background: var(--s3); } }
+  /* solange die Knoepfe unsichtbar sind, bekommt der Titel den Platz */
+  .chat:not(:hover):not(.an):not(:focus-within) .ren, .chat:not(:hover):not(.an):not(:focus-within) .weg { width: 0; margin: 0; overflow: hidden; }
+  .chat .feldname { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 8px; font-size: 13px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; outline: none; color: var(--text); }
+  .chat .feldname:focus { border-color: var(--muted); }
+  @media (hover: none) { .chat .weg, .chat .ren { opacity: 1; width: 28px !important; } .chat .weg { margin-right: 4px !important; } }
+  .side-bottom { flex: none; padding: 8px; border-top: 1px solid var(--line); }
+  .zeile { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px; background: none; border: 0; border-radius: 8px; color: var(--muted); transition: background-color .15s, color .15s; }
+  @media (hover: hover) { .zeile:hover { background: var(--s1); color: var(--text); } }
+  .icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; background: none; border: 0; border-radius: 8px; color: var(--muted); transition: color .15s, background-color .15s, transform .12s var(--e); }
+  @media (hover: hover) { .icon:hover { color: var(--text); background: var(--s2); } }
+  .neuchat:active, .icon:active, .zeile:active { transform: scale(.98); }
 
-  .icon { background: none; border: 1px solid transparent; border-radius: 10px; width: 36px; height: 36px; display: grid; place-items: center;
-          color: var(--muted); cursor: pointer; transition: color .15s, background-color .15s, transform .12s; flex: none; }
-  .icon:hover { color: var(--text); background: var(--soft); }
-  .icon:active { transform: scale(.94); }
-
-  /* Hauptbereich */
+  /* Kopf */
   .haupt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  header { position: relative; z-index: 20; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
-  .titel { font-size: .92rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .titel b { color: var(--text); font-weight: 600; }
-  .sysmarke { font-size: .72rem; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; padding: 2px 9px; white-space: nowrap; cursor: pointer; background: none; }
+  header { flex: none; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px; }
+  .titel { min-width: 0; padding-left: 4px; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sysmarke { flex: none; padding: 4px 8px; background: none; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; transition: color .15s, border-color .15s; }
+  @media (hover: hover) { .sysmarke:hover { color: var(--text); border-color: var(--line2); } }
 
-  main { flex: 1; overflow-y: auto; }
-  .feed { max-width: 760px; margin: 0 auto; padding: 32px 20px 24px; }
-  .empty { text-align: center; padding: 14vh 0 0; }
-  .empty img { width: 64px; height: 64px; }
-  .empty h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; margin: 18px 0 6px; }
-  .empty p { color: var(--muted); margin: 0 auto; max-width: 520px; }
+  /* Modellauswahl oben rechts */
+  .modell { position: relative; flex: none; }
+  .modell-knopf { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px; background: none; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-weight: 500; transition: background-color .15s, border-color .15s; }
+  .modell-knopf[aria-expanded="true"] { background: var(--s1); border-color: var(--line2); }
+  @media (hover: hover) { .modell-knopf:hover { background: var(--s1); border-color: var(--line2); } }
+  .modell-knopf svg { color: var(--muted); transition: transform .16s var(--e); }
+  .modell-knopf[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .modell-menu { transform-origin: top right; position: absolute; z-index: 35; right: 0; top: 40px; width: 248px; padding: 4px; background: var(--raise); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.5); animation: menu-auf .16s var(--e); }
+  .modell-menu button { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; column-gap: 12px; width: 100%; padding: 8px 12px; text-align: left; background: none; border: 0; border-radius: 8px; transition: background-color .15s; }
+  .modell-menu b { font-size: 13px; line-height: 20px; font-weight: 500; }
+  .modell-menu small { grid-column: 1; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .modell-menu svg { grid-column: 2; grid-row: 1 / span 2; }
+  .modell-menu button:focus-visible { background: var(--s2); }
+  @media (hover: hover) { .modell-menu button:not([aria-disabled="true"]):hover { background: var(--s2); } }
+  .modell-menu button[aria-disabled="true"] { cursor: default; }
+  .modell-menu button[aria-disabled="true"] b { color: var(--faint); }
 
-  .msg { margin: 0 0 22px; }
-  .msg .who { font-size: .78rem; color: var(--faint); margin-bottom: 4px; }
+  /* Unterhaltung: Antworten, Frage und Eingabefeld haben dieselben Kanten */
+  .buehne { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+  .feed { max-width: 768px; min-height: 100%; margin: 0 auto; padding: 24px 24px 16px; }
+  .empty { min-height: calc(100vh - 232px); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-bottom: 24px; }
+  .empty img { width: 72px; height: 72px; }
+  .empty h1 { margin: 24px 0 0; font-size: 28px; line-height: 32px; font-weight: 500; letter-spacing: 0; }
+  .msg { margin: 0 0 24px; }
   .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .msg.user { text-align: right; }
-  .msg.user .text { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: inline-block; max-width: 100%; text-align: left; }
+  /* Antworten: Absaetze und echte Listen mit haengendem Einzug */
+  .msg.bot .text { white-space: normal; }
+  .msg.bot .text .absatz, .msg.bot .text li { white-space: pre-wrap; }
+  .msg.bot .text > * + * { margin-top: 12px; }
+  .msg.bot .text ol, .msg.bot .text ul { margin-bottom: 0; padding: 0 0 0 24px; }
+  .msg.bot .text > :first-child { margin-top: 0; }
+  .msg.bot .text li { padding-left: 4px; }
+  .msg.bot .text li + li { margin-top: 8px; }
+  .msg.bot .text li::marker { color: var(--faint); font-variant-numeric: tabular-nums; }
+  /* Ab hier reicht das Gedaechtnis */
+  .grenze { display: flex; align-items: center; gap: 12px; margin: 0 0 24px; font-size: 12px; line-height: 16px; color: var(--faint); text-align: center; }
+  .grenze::before, .grenze::after { content: ""; flex: 1; min-width: 16px; border-top: 1px solid var(--line2); }
+  .grenze span { max-width: 75%; }
+  /* Eigene Frage bearbeiten */
+  .msg.user { flex-direction: column; align-items: flex-end; }
+  .msg.user .tools { margin: 4px 0 0; }
+  .bearbeiten { width: 100%; padding: 8px; background: var(--s1); border: 1px solid var(--line2); border-radius: 16px; }
+  .bearbeiten textarea { display: block; width: 100%; max-height: 240px; padding: 4px 8px; resize: none; line-height: 24px; background: none; border: 0; outline: none; }
+  .bearbeiten .reihe { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .bearbeiten small:empty { display: none; }
+  .bearbeiten small { flex: 1 1 100%; padding-left: 8px; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .bearbeiten button { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; border-radius: 8px; border: 1px solid var(--line2); background: none; }
+  .bearbeiten button.los { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .bearbeiten button:disabled { opacity: .4; cursor: default; }
+  .msg .gekuerzt { margin-top: 12px; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .msg.user { display: flex; justify-content: flex-end; }
+  .msg.user .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .msg.user .text { max-width: 85%; padding: 8px 16px; background: var(--s2); border-radius: 16px; }
+  .msg.bot .who, .msg.error .who { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
+  .msg.bot .who::before, .msg.error .who::before { content: ""; width: 16px; height: 16px; background: var(--logo) center / contain no-repeat; }
   .msg.error .text { color: var(--bad); }
-  .cursor::after { content: ""; display: inline-block; width: 8px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: blink 1s steps(2) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .tools { margin-top: 6px; display: flex; gap: 6px; }
-  .tools button { background: none; border: 0; padding: 2px 6px; font-size: .8rem; color: var(--faint); cursor: pointer; border-radius: 6px; transition: color .15s, background-color .15s, transform .12s; }
-  .tools button:hover { color: var(--text); background: var(--soft); }
-  .tools button:active { transform: scale(.95); }
+  .msg .hinweis { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--bad); }
+  .msg.bot .text strong { font-weight: 600; }
+  .msg .text code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; background: var(--s2); border-radius: 4px; padding: 2px 4px; }
+  .codeblock { position: relative; margin: 12px 0; background: var(--s1); border: 1px solid var(--line); border-radius: 12px; white-space: normal; }
+  .codeblock pre { margin: 0; padding: 40px 16px 16px; overflow-x: auto; white-space: pre; line-height: 20px; }
+  .msg .text .codeblock code { background: none; padding: 0; }
+  .codeblock button { position: absolute; top: 8px; right: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; color: var(--muted); background: var(--s2); border: 0; border-radius: 8px; transition: color .15s, background-color .15s; }
+  @media (hover: hover) { .codeblock button:hover { color: var(--text); background: var(--s3); } }
+  .tools { display: flex; gap: 4px; margin: 8px 0 0 -8px; }
+  .tools button { padding: 4px 8px; font-size: 12px; line-height: 16px; background: none; border: 0; border-radius: 8px; color: var(--faint); transition: color .15s, background-color .15s, transform .12s var(--e); }
+  @media (hover: hover) { .tools button:hover { color: var(--text); background: var(--s2); } }
+  .tools button:active { transform: scale(.98); }
+  .msg:not(.letzte) .tools { opacity: 0; transition: opacity .15s; }
+  .msg:focus-within .tools { opacity: 1; }
+  @media (hover: hover) { .msg:hover .tools { opacity: 1; } }
+  @media (hover: none) { .msg:not(.letzte) .tools { opacity: 1; } }
+  .runter { position: absolute; left: 50%; bottom: 8px; margin-left: -16px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line2); border-radius: 50%; background: var(--s2); color: var(--muted); box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: einblenden .16s var(--e); }
+  @media (hover: hover) { .runter:hover { color: var(--text); } }
 
-  footer { flex: none; border-top: 1px solid var(--line); padding: 14px 20px 16px; }
-  form { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
-  #input { flex: 1; resize: none; min-height: 48px; max-height: 200px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--soft);
-           outline: none; line-height: 1.45; overflow-y: hidden; transition: border-color .2s, box-shadow .2s; }
-  #input:focus { border-color: var(--muted); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
-  .send { flex: none; height: 48px; padding: 0 20px; border-radius: 999px; border: 0; background: var(--text); color: var(--bg); font-weight: 500; cursor: pointer;
-          transition: transform .12s ease-out, opacity .2s, background-color .2s; }
-  .send:hover { transform: translateY(-1px); }
-  .send:active { transform: scale(.96); }
-  .send.stop { background: none; color: var(--text); border: 1px solid var(--muted); animation: glimmen 1.4s ease-out infinite; }
-  .note { max-width: 760px; margin: 8px auto 0; font-size: .75rem; color: var(--faint); text-align: center; }
+  /* Eingabe */
+  footer { flex: none; padding: 0 24px 12px; overflow: hidden; scrollbar-gutter: stable both-edges; }
+  form { display: flex; align-items: flex-end; gap: 8px; max-width: 720px; margin: 0 auto; padding: 4px; background: var(--s1); border: 1px solid var(--line); border-radius: 24px; transition: border-color .15s, background-color .15s; }
+  form:focus-within { border-color: var(--line2); background: var(--raise); }
+  #input { flex: 1; min-width: 0; min-height: 40px; max-height: 200px; padding: 8px 4px 8px 16px; resize: none; overflow-y: hidden; line-height: 24px; background: none; border: 0; outline: none; }
+  #input::placeholder, .systemfeld::placeholder { color: var(--faint); }
+  .send { flex: none; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 20px; background: var(--text); color: var(--bg); transition: background-color .15s, color .15s, transform .12s var(--e); }
+  @media (hover: hover) { .send:hover:not(:disabled) { background: #fff; } }
+  .send:active:not(:disabled) { transform: scale(.97); }
+  .send:disabled { background: var(--s2); color: var(--faint); cursor: default; }
+  .send.stop { background: var(--s3); color: var(--text); }
+  @media (hover: hover) { .send.stop:hover { background: var(--s4); } }
+  .note { max-width: 720px; margin: 8px auto 0; font-size: 12px; line-height: 16px; color: var(--faint); text-align: center; }
 
   /* Einstellungen */
-  .schleier { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: einblenden .2s ease-out; }
-  .panel { position: fixed; z-index: 50; top: 50%; left: 50%; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto;
-           transform: translate(-50%, -50%); background: var(--raise); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.5);
-           animation: panel-auf .28s var(--e); }
-  .panel-kopf { display: flex; align-items: center; padding: 18px 18px 6px 24px; }
-  .panel-kopf h2 { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
-  .feld { padding: 14px 24px; border-bottom: 1px solid var(--line); }
-  .feld label, .feld .label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: .9rem; font-weight: 500; margin-bottom: 4px; }
-  .feld label output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .feld small { display: block; color: var(--faint); font-size: .78rem; line-height: 1.45; margin-top: 6px; }
-  .feld textarea { width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); outline: none; font-size: .9rem; line-height: 1.45; }
-  .feld textarea:focus { border-color: var(--muted); }
-  .sprachen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .sprachen button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; font-size: .82rem; color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, background-color .15s; }
-  .sprachen button:hover { color: var(--text); }
-  .sprachen button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
-  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
-  .schalter { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .schalter input { appearance: none; width: 40px; height: 24px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; transition: background-color .2s; margin: 0; }
-  .schalter input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); transition: transform .2s var(--e); }
-  .schalter input:checked { background: var(--accent); }
-  .schalter input:checked::after { transform: translateX(16px); }
-  .knoepfe { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px 22px; }
-  .knopf { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px; font-size: .85rem; color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, transform .12s; }
-  .knopf:hover { color: var(--text); border-color: var(--muted); }
-  .knopf:active { transform: scale(.96); }
-  .knopf.gefahr:hover { color: var(--bad); border-color: var(--bad); }
-  .knopf.haupt-k { background: var(--text); color: var(--bg); border-color: var(--text); margin-left: auto; }
+  .schleier { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.6); animation: einblenden .16s var(--e); }
+  .panel { position: fixed; z-index: 50; top: 50%; left: 50%; width: min(448px, calc(100vw - 24px)); height: min(552px, calc(100vh - 24px)); height: min(552px, calc(100dvh - 24px));
+           display: flex; flex-direction: column; overflow: hidden; transform: translate(-50%, -50%); background: var(--raise); border: 1px solid var(--line2); border-radius: 16px;
+           box-shadow: 0 24px 64px rgba(0,0,0,.55); animation: panel-auf .3s var(--e); }
+  .panel-kopf { flex: none; display: flex; align-items: center; padding: 12px 12px 8px 20px; }
+  .panel-kopf h2 { margin: 0; font-size: 16px; font-weight: 500; }
+  .reiter { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; margin: 0 20px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+  .reiter::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 8px; background: var(--s3); transition: transform .2s var(--e); }
+  .reiter.zwei::before { transform: translateX(100%); }
+  .reiter button { position: relative; padding: 4px 8px; background: none; border: 0; border-radius: 8px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--muted); transition: color .15s; }
+  .reiter button[aria-selected="true"] { color: var(--text); }
+  @media (hover: hover) { .reiter button:hover { color: var(--text); } }
+  .panel-mitte { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; }
+  .seite-e { animation: einblenden .2s var(--e); }
+  #e1 { display: flex; flex-direction: column; min-height: 100%; }
+  .titelchen { display: block; margin: 0 0 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+  .gruppe-e { margin-bottom: 12px; background: var(--s2); border-radius: 12px; }
+  .gruppe-e > * + * { border-top: 1px solid var(--line); }
+  .sprachen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 20px; }
+  .sprachen button { height: 36px; padding: 0 4px; font-size: 13px; background: var(--s2); border: 1px solid transparent; border-radius: 8px; color: var(--muted); transition: color .15s, border-color .15s, background-color .15s, transform .12s var(--e); }
+  @media (hover: hover) { .sprachen button:hover { color: var(--text); } }
+  .sprachen button:active { transform: scale(.98); }
+  .sprachen button[aria-pressed="true"] { color: var(--text); background: var(--s3); border-color: var(--line2); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  .schalter { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; cursor: pointer; }
+  .schalter b, .regler label { font-size: 13px; line-height: 20px; font-weight: 500; }
+  .schalter b { display: block; }
+  .schalter small, .regler small { display: block; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .schalter input { appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--s4); cursor: pointer; transition: background-color .15s; }
+  .schalter input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform .16s var(--e), background-color .15s; }
+  .schalter input:checked { background: var(--text); }
+  .schalter input:checked::after { transform: translateX(16px); background: var(--bg); }
+  /* Einstellungen neu: wenige ruhige Gruppen, Zeilen statt Kaesten */
+  .panel-mitte { padding: 16px 20px 20px; }
+  .titelchen { margin: 0 0 8px 4px; font-weight: 500; }
+  .gruppe-e { margin-bottom: 20px; overflow: hidden; border: 1px solid var(--line); }
+  .sprachen { gap: 4px; padding: 4px; margin-bottom: 20px; }
+  .sprachen button { height: 32px; background: none; border: 0; }
+  .sprachen button[aria-pressed="true"] { background: var(--s4); border: 0; box-shadow: none; }
+  @media (hover: hover) { .sprachen button:not([aria-pressed="true"]):hover { background: var(--s3); } }
+  .daten button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 8px 16px; background: none; border: 0; border-radius: 0;
+                  font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); text-align: left; transition: background-color .15s, color .15s; }
+  .daten button svg { flex: none; color: var(--faint); transition: color .15s; }
+  @media (hover: hover) { .daten button:hover { background: var(--s3); } .daten button:hover svg { color: var(--text); } }
+  .daten button:active { background: var(--s3); }
+  .daten .gefahr, .daten .gefahr svg { color: var(--bad); }
+  .daten .gefahr.sicher { background: color-mix(in srgb, var(--bad) 14%, var(--s2)); }
+  .gruppe-e { margin-bottom: 16px; }
+  .titelchen { margin-bottom: 6px; }
+  .sprachen { margin-bottom: 16px; }
+  .schalter { padding: 10px 16px; }
+  .daten button { min-height: 40px; }
+  .panel-mitte { padding-bottom: 16px; }
+  .kuerzel { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: auto 0 0; padding: 0 4px; font-size: 12px; line-height: 20px; color: var(--faint); text-align: left; }
+  .kuerzel span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .kuerzel kbd { padding: 0 6px; font: 500 11px/18px inherit; font-family: inherit; color: var(--muted); background: var(--s2); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 6px; }
+  .systemfeld { display: block; width: 100%; height: 64px; padding: 8px 12px; resize: none; font-size: 13px; line-height: 20px; background: var(--s2); border: 1px solid transparent; border-radius: 12px; outline: none; transition: border-color .15s; }
+  .systemfeld:focus { border-color: var(--line2); }
+  .unter { margin: 4px 0 12px; font-size: 12px; line-height: 16px; color: var(--faint); }
+  .regler { padding: 8px 16px; }
+  .regler label { display: flex; justify-content: space-between; gap: 12px; }
+  .regler output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .regler input { appearance: none; display: block; width: 100%; height: 20px; margin: 2px 0; background: none; cursor: pointer; }
+  .regler input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--muted) var(--p), var(--s4) var(--p)); }
+  .regler input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .regler input::-moz-range-track { height: 4px; border-radius: 4px; background: var(--s4); }
+  .regler input::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--muted); }
+  .regler input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--text); }
+  .kuerzel { margin: 0 0 12px; font-size: 12px; line-height: 16px; color: var(--faint); text-align: center; }
+  .textlink { display: block; margin: 0 auto; padding: 4px 12px; font-size: 12px; line-height: 16px; color: var(--muted); background: none; border: 0; border-radius: 8px; transition: color .15s, background-color .15s; }
+  @media (hover: hover) { .textlink:hover { color: var(--text); background: var(--s2); } }
+  .toast { position: fixed; left: 50%; bottom: 96px; z-index: 60; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; white-space: nowrap; font-size: 13px;
+           background: var(--s2); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: einblenden .2s var(--e); }
+  .toast button { padding: 4px 12px; font-size: 13px; line-height: 20px; font-weight: 500; background: var(--text); color: var(--bg); border: 0; border-radius: 8px; }
 
-  /* Bewegung: kurz, weich, nie im Weg */
+  /* Lesen (impeccable): etwa 75 Zeichen je Zeile; Frage, Antwort und Eingabe behalten gemeinsame Kanten */
+  .feed { max-width: 688px; padding-top: 16px; padding-bottom: 8px; }
+  form, .note { max-width: 640px; }
+  .msg .text { font-size: 16px; line-height: 26px; }
+  .msg .text code { font-size: 14px; }
+  .msg .text .codeblock pre { font-size: 13px; }
+  .msg.bot .text .absatz, .msg.bot .text li { text-wrap: pretty; }
+  .msg.error .text, .msg .text .codeblock { font-size: 15px; line-height: 24px; }
+  #input { font-size: 16px; }
+  /* Frage und Antwort sind ein Paar: eng zusammen, mit viel Luft zur naechsten Frage */
+  .msg { margin-bottom: 32px; }
+  .msg.user { flex-direction: row; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .msg.user .text { max-width: 82%; padding: 8px 16px; border-radius: 16px; }
+  .msg.user .tools { order: -1; flex: none; margin: 0; gap: 0; }
+  .msg.user .bearbeiten .reihe button { flex: none; }
+  /* Aktionen an Nachrichten als Symbole mit Namen fuer Maus-Hinweis und Vorlesen */
+  .tools { align-items: center; margin: 4px 0 0 -8px; gap: 0; }
+  .tools button { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 8px; }
+  .tools button.wort { font-size: 13px; font-weight: 500; color: var(--text); margin-right: 4px; border: 1px solid var(--line2); }
+  .codeblock > button { height: auto; }
+  /* Teile, die der Browser sonst selbst zeichnet */
+  input, textarea { caret-color: var(--accent); }
+  .suche input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 12px; height: 12px; cursor: pointer; background: var(--muted);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+  /* Text laeuft oben und unten weich aus, statt hart abgeschnitten zu werden */
+  main { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+  .msg .warten { margin-left: 8px; font-size: 13px; color: var(--muted); }
+  /* Finger statt Maus: groessere Ziele */
+  @media (pointer: coarse) {
+    .tools button { min-width: 40px; height: 40px; }
+    .icon { width: 40px; height: 40px; }
+    .chat, .chat .auf { height: 44px; }
+    .chat .weg, .chat .ren { height: 40px; width: 40px !important; }
+  }
+  @media (max-width: 760px) { .feed { padding-top: 16px; } .msg.user .text { max-width: 78%; } }
+
+  /* Bewegung: nur, wenn etwas passiert */
   @keyframes rein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  @keyframes rein-rechts { from { opacity: 0; transform: translate(10px, 4px); } to { opacity: 1; transform: none; } }
-  @keyframes auftauchen { from { opacity: 0; transform: scale(.86) rotate(-8deg); } to { opacity: 1; transform: none; } }
-  @keyframes schweben { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-  @keyframes punkt { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-  @keyframes glimmen { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); } to { box-shadow: 0 0 0 8px transparent; } }
   @keyframes einblenden { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes panel-auf { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%); } }
-  .haupt > header { animation: rein .5s var(--e) both; }
-  footer { animation: rein .6s .08s var(--e) both; }
-  .empty img { animation: auftauchen .7s .1s var(--e) both, schweben 5s 1s ease-in-out infinite; }
-  .empty h1 { animation: rein .6s .22s var(--e) both; }
-  .empty p { animation: rein .6s .32s var(--e) both; }
-  .msg.neu.bot, .msg.neu.error { animation: rein .4s var(--e) both; }
-  .msg.neu.user { animation: rein-rechts .35s var(--e) both; }
-  .tools { animation: rein .3s .05s var(--e) both; }
-  .denkt { display: inline-flex; gap: 5px; padding: 6px 0; }
-  .denkt i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: punkt 1.2s ease-in-out infinite; }
+  @keyframes panel-auf { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes menu-auf { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: none; } }
+  @keyframes menu-zu { to { opacity: 0; transform: scale(.97); } }
+  @keyframes weg { to { opacity: 0; } }
+  @keyframes panel-zu { to { opacity: 0; transform: translate(-50%, calc(-50% + 4px)) scale(.98); } }
+  .geht { pointer-events: none; }
+  .modell-menu.geht { animation: menu-zu .12s var(--e) forwards; }
+  .panel.geht { animation: panel-zu .14s var(--e) forwards; }
+  .schleier.geht, .toast.geht { animation: weg .14s var(--e) forwards; }
+  @keyframes punkt { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+  .msg.neu { animation: rein .3s var(--e) both; }
+  .cursor > :last-child:not(ol):not(ul)::after, .cursor > ol:last-child > li:last-child::after, .cursor > ul:last-child > li:last-child::after { content: ""; display: inline-block; width: 8px; height: 16px; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: blink 1s steps(2) infinite; }
+  .denkt { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .denkt i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: punkt 1.2s ease-in-out infinite; }
   .denkt i:nth-child(2) { animation-delay: .15s; } .denkt i:nth-child(3) { animation-delay: .3s; }
+  /* ---------- Mehr Bewegung (animate): nur Deckkraft und Position, starkes Ease-out ---------- */
+  :root { --e2: cubic-bezier(.77, 0, .175, 1); --schub: cubic-bezier(.32, .72, 0, 1); }
+  /* Nachrichten: die Frage steigt aus der Eingabe auf, die Antwort folgt */
+  .msg.neu { animation: rein .32s var(--e) both; animation-delay: var(--d, 0ms); }
+  .msg.user.neu { animation: none; }
+  .msg.user.neu .text { transform-origin: 100% 100%; animation: blase .34s var(--e) both; animation-delay: var(--d, 0ms); }
+  .msg.user.neu .tools { animation: einblenden .24s var(--e) calc(var(--d, 0ms) + 160ms) backwards; }
+  @keyframes blase { from { opacity: 0; transform: translateY(20px) scale(.94); } to { opacity: 1; transform: none; } }
+  /* neu geschriebene Woerter blenden weich ein */
+  .frisch { animation: einblenden .35s linear both; }
+  .msg.eben .tools, .msg.eben .gekuerzt { animation: rein .26s var(--e) both; }
+  .tools button.ok svg { animation: haken .26s var(--e); }
+  @keyframes haken { from { opacity: 0; transform: scale(.5) rotate(-20deg); } to { opacity: 1; transform: none; } }
+  /* Leere Ansicht: Logo dreht sich ein, Name folgt */
+  .empty.auftritt img { animation: logo-rein .6s var(--e) both; }
+  .empty.auftritt h1 { animation: rein .4s var(--e) .09s both; }
+  @keyframes logo-rein { from { opacity: 0; transform: scale(.86) rotate(-45deg); } to { opacity: 1; transform: none; } }
+  /* Gedaechtnis-Linie waechst von der Mitte */
+  .grenze.neu span { animation: einblenden .3s var(--e) both; }
+  .grenze.neu::before, .grenze.neu::after { animation: wachsen .45s var(--e) .08s both; }
+  .grenze::before { transform-origin: right; }
+  .grenze::after { transform-origin: left; }
+  @keyframes wachsen { from { opacity: 0; transform: scaleX(0); } to { opacity: 1; transform: none; } }
+  .bearbeiten.auf { transform-origin: 100% 0; animation: menu-auf .2s var(--e) both; }
+  /* Senden und Stopp wechseln weich */
+  .send > span { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity .16s var(--e), transform .22s var(--e); }
+  .send .b-stop { opacity: 0; transform: scale(.5); }
+  .send.stop .b-stop { opacity: 1; transform: none; }
+  .send.stop .b-pfeil { opacity: 0; transform: translateY(-10px) scale(.5); }
+  .send { transition: background-color .18s, color .18s, transform .2s var(--e); }
+  .send:disabled { transform: scale(.92); }
+  /* Pfeil nach unten */
+  .runter { opacity: 0; visibility: hidden; transform: translateY(8px) scale(.9); animation: none; transition: opacity .18s var(--e), transform .22s var(--e), visibility 0s .22s; }
+  .runter.da { opacity: 1; visibility: visible; transform: none; transition: opacity .18s var(--e), transform .22s var(--e), visibility 0s; }
+  /* Hinweis unten gleitet hoch und wieder weg */
+  .toast { animation: toast-rein .36s var(--e); }
+  .toast.geht { animation: toast-raus .14s var(--e) forwards; }
+  @keyframes toast-rein { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes toast-raus { to { opacity: 0; transform: translate(-50%, 8px); } }
+  /* Reiter in den Einstellungen schieben sich aus ihrer Richtung herein */
+  .seite-e { animation: none; }
+  .seite-e.von-rechts { animation: von-rechts .24s var(--e); }
+  .seite-e.von-links { animation: von-links .24s var(--e); }
+  @keyframes von-rechts { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+  @keyframes von-links { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: none; } }
+  /* Seitenleiste: neue Chats gleiten herein, Leiste faehrt weich ein und aus */
+  .chat.rein { animation: zeile-rein .32s var(--e) both; }
+  @keyframes zeile-rein { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+  .suche { animation: rein .26s var(--e) backwards; }
+  @media (min-width: 761px) {
+    aside { transition: margin-left .28s var(--schub), visibility 0s; }
+    body.zu aside { transition: margin-left .28s var(--schub), visibility 0s .28s; }
+    body:not(.zu) #aufklappen, body:not(.zu) #neuKopf { display: none; }
+    #aufklappen, #neuKopf { animation: einblenden .2s var(--e) .1s backwards; }
+  }
+  @media (max-width: 760px) {
+    aside { transition: transform .3s var(--schub), visibility 0s; }
+    body.zu aside { transition: transform .3s var(--schub), visibility 0s .3s; }
+    .handy-schleier { display: block; animation: none; opacity: 0; visibility: hidden; transition: opacity .24s var(--e), visibility 0s .24s; }
+    body:not(.zu) .handy-schleier { opacity: 1; visibility: visible; transition: opacity .24s var(--e), visibility 0s; }
+  }
+
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
   /* Handy: Seitenleiste schiebt sich ueber den Chat */
-  .handy-schleier { display: none; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.5); animation: einblenden .2s ease-out; }
+  .handy-schleier { display: none; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.5); animation: einblenden .2s var(--e); }
   @media (max-width: 760px) {
-    aside { position: fixed; inset: 0 auto 0 0; box-shadow: 12px 0 40px rgba(0,0,0,.5); }
-    body.zu aside { margin-left: 0; transform: translateX(-100%); box-shadow: none; }
+    aside { position: fixed; inset: 0 auto 0 0; box-shadow: 8px 0 32px rgba(0,0,0,.5); transition: transform .3s var(--e), visibility 0s; }
+    body.zu aside { margin-left: 0; transform: translateX(-100%); box-shadow: none; transition: transform .3s var(--e), visibility 0s .3s; }
     body:not(.zu) .handy-schleier { display: block; }
-    footer { padding: 12px 14px 14px; }
-    .feed { padding: 24px 16px; }
+    .feed { padding: 16px 16px 12px; }
+    main, footer { scrollbar-gutter: auto; }
+    footer { padding: 0 16px 12px; }
+    .toast { bottom: 112px; }
+    .chat, .chat .auf, .zeile, .neuchat { height: 40px; }
+  }
+  @media (max-width: 480px) {
+    header { padding: 0 8px; gap: 4px; }
+    .sysmarke { display: none; }
   }
 </style>
 </head>
-<body>
+<body class="start zu">
 <aside id="side">
   <div class="side-top">
-    <div class="brand"><img src="logo.svg" alt="">Oskaron</div>
+    <div class="brand"><img data-logo alt="">Oskaron</div>
     <span class="gap"></span>
-    <button class="icon" id="zuklappen" type="button"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <button class="icon" id="zuklappen" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M6 2.5v11"/></svg></button>
   </div>
-  <button class="neu" id="neu" type="button"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="neuText"></span></button>
+  <button class="neuchat" id="neu" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span id="neuText"></span></button>
+  <div class="suche" id="sucheBox" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input type="search" id="suche" autocomplete="off"></div>
   <nav class="liste" id="liste"></nav>
   <div class="side-bottom">
-    <button class="zeile" id="oeffneEinst" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10.5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span id="einstText"></span></button>
+    <button class="zeile" id="oeffneEinst" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg><span id="einstText"></span></button>
   </div>
 </aside>
 <div class="handy-schleier" id="handySchleier"></div>
 
 <div class="haupt">
   <header>
-    <button class="icon" id="aufklappen" type="button"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <button class="icon" id="aufklappen" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M6 2.5v11"/></svg></button>
+    <button class="icon" id="neuKopf" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
     <div class="titel" id="titel"></div>
     <span class="gap"></span>
     <button class="sysmarke" id="sysmarke" type="button" hidden></button>
+    <div class="modell" id="modell">
+      <button class="modell-knopf" id="modellKnopf" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="modellMenu"><span>Nano</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+      <div class="modell-menu" id="modellMenu" role="menu" hidden>
+        <button type="button" role="menuitemradio" aria-checked="true" id="mNano"><b>Oskaron Nano</b><small id="mdNano"></small><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></button>
+        <button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true"><b>Oskaron Mini</b><small id="mdMini"></small></button>
+        <button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true"><b>Oskaron Plus</b><small id="mdPlus"></small></button>
+        <button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true"><b>Oskaron Pro</b><small id="mdPro"></small></button>
+      </div>
+    </div>
   </header>
-  <main id="main"><div class="feed" id="feed"></div></main>
+  <div class="buehne">
+    <main id="main"><div class="feed" id="feed"></div></main>
+    <button class="runter" id="runter" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button>
+  </div>
   <footer>
     <form id="form">
       <textarea id="input" rows="1" autocomplete="off"></textarea>
@@ -204,98 +444,127 @@
 <div class="schleier" id="schleier" hidden></div>
 <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="einstTitel" hidden>
   <div class="panel-kopf"><h2 id="einstTitel"></h2><span class="gap"></span>
-    <button class="icon" id="schliessen" type="button"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
-  <div class="feld"><span class="label" id="lSprache"></span><div class="sprachen" id="sprachen"></div></div>
-  <div class="feld"><label for="system" id="lSystem"></label><textarea id="system"></textarea><small id="hSystem"></small></div>
-  <div class="feld"><label for="temp"><span id="lTemp"></span><output id="oTemp"></output></label><input type="range" id="temp" min="0" max="1.5" step="0.05"><small id="hTemp"></small></div>
-  <div class="feld"><label for="laenge"><span id="lLaenge"></span><output id="oLaenge"></output></label><input type="range" id="laenge" min="100" max="1500" step="50"><small id="hLaenge"></small></div>
-  <div class="feld"><label for="wdh"><span id="lWdh"></span><output id="oWdh"></output></label><input type="range" id="wdh" min="1" max="1.5" step="0.05"><small id="hWdh"></small></div>
-  <div class="feld schalter"><span class="label" id="lEnter" style="margin:0"></span><input type="checkbox" id="enter" role="switch"></div>
-  <div class="feld schalter"><span class="label" id="lSpeichern" style="margin:0"></span><input type="checkbox" id="speichern" role="switch"></div>
-  <div class="knoepfe">
-    <button class="knopf" id="standard" type="button"></button>
-    <button class="knopf gefahr" id="allesWeg" type="button"></button>
-    <button class="knopf haupt-k" id="fertig" type="button"></button>
+    <button class="icon" id="schliessen" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+  <div class="reiter" id="reiter" role="tablist">
+    <button type="button" role="tab" id="r1" aria-controls="e1"></button>
+    <button type="button" role="tab" id="r2" aria-controls="e2"></button>
+  </div>
+  <div class="panel-mitte">
+    <div class="seite-e" id="e1" role="tabpanel" aria-labelledby="r1">
+      <span class="titelchen" id="lSprache"></span>
+      <div class="gruppe-e sprachen" id="sprachen"></div>
+      <div class="gruppe-e">
+        <label class="schalter"><span><b id="lEnter"></b><small id="hEnter"></small></span><input type="checkbox" id="enter" role="switch"></label>
+        <label class="schalter"><span><b id="lSpeichern"></b><small id="hSpeichern"></small></span><input type="checkbox" id="speichern" role="switch"></label>
+      </div>
+      <span class="titelchen" id="lSicherung"></span>
+      <div class="gruppe-e daten">
+        <button type="button" id="allesWeg" class="gefahr"><span id="tAlles"></span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.8 7v3.5M9.2 7v3.5"/></svg></button>
+      </div>
+      <div class="kuerzel" id="hKuerzel"></div>
+    </div>
+    <div class="seite-e" id="e2" role="tabpanel" aria-labelledby="r2" hidden>
+      <label class="titelchen" for="system" id="lSystem"></label>
+      <textarea class="systemfeld" id="system"></textarea>
+      <p class="unter" id="hSystem"></p>
+      <div class="gruppe-e">
+        <div class="regler"><label for="temp"><span id="lTemp"></span><output id="oTemp"></output></label><input type="range" id="temp" min="0" max="1.5" step="0.05"><small id="hTemp"></small></div>
+        <div class="regler"><label for="laenge"><span id="lLaenge"></span><output id="oLaenge"></output></label><input type="range" id="laenge" min="100" max="1500" step="50"><small id="hLaenge"></small></div>
+        <div class="regler"><label for="wdh"><span id="lWdh"></span><output id="oWdh"></output></label><input type="range" id="wdh" min="1" max="1.5" step="0.05"><small id="hWdh"></small></div>
+      </div>
+      <button class="textlink" id="standard" type="button"></button>
+    </div>
   </div>
 </section>
 
+<div class="nur-vorlesen" id="ansage" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button type="button" id="rueck"></button></div>
+
 <script>
+// Das Logo steckt in der Seite selbst: so erscheint es auch, wenn nur diese eine Datei geladen wird
+var LOGO = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221254%22 height=%221254%22 viewBox=%220 0 1254 1254%22%3E %3Ctitle%3EAzurblaues Faltband%3C/title%3E %3Cdefs%3E %3ClinearGradient id=%22Azurverlauf-1%22 gradientUnits=%22userSpaceOnUse%22 x1=%22727%22 y1=%22274%22 x2=%22778%22 y2=%22447%22%3E%3Cstop offset=%220%22 stop-color=%22%230064C3%22/%3E%3Cstop offset=%221%22 stop-color=%22%230082E2%22/%3E%3C/linearGradient%3E %3ClinearGradient id=%22Azurverlauf-2%22 gradientUnits=%22userSpaceOnUse%22 x1=%22850%22 y1=%22619%22 x2=%22940%22 y2=%22791%22%3E%3Cstop offset=%220%22 stop-color=%22%230064C3%22/%3E%3Cstop offset=%221%22 stop-color=%22%230082E2%22/%3E%3C/linearGradient%3E %3ClinearGradient id=%22Azurverlauf-3%22 gradientUnits=%22userSpaceOnUse%22 x1=%22578%22 y1=%22946%22 x2=%22361%22 y2=%22809%22%3E%3Cstop offset=%220%22 stop-color=%22%230064C3%22/%3E%3Cstop offset=%221%22 stop-color=%22%230082E2%22/%3E%3C/linearGradient%3E %3ClinearGradient id=%22Azurverlauf-4%22 gradientUnits=%22userSpaceOnUse%22 x1=%22459%22 y1=%22556%22 x2=%22302%22 y2=%22435%22%3E%3Cstop offset=%220%22 stop-color=%22%230064C3%22/%3E%3Cstop offset=%221%22 stop-color=%22%230082E2%22/%3E%3C/linearGradient%3E %3C/defs%3E %3Cpath id=%22Band-oben%22 fill=%22%230093F5%22 d=%22M 396.875 364 C 419.25 338 436 308 450 274 C 485 189 554 139 627 139 C 708 139 772 195 810 290 C 823.5 319.5 842 347.5 865.5 372.25 L 663 399 C 643 378 610 377 589 401 C 547 463 489 519 435 565 C 430 569 424 573 420 578 Z%22/%3E %3Cpath id=%22Band-rechts%22 fill=%22%230093F5%22 d=%22M 865.5 372.25 C 889 397 917.5 418.5 951 435 C 1034 472 1082 541 1082 621 C 1082 699 1035 771 942 815 C 912.5 829 885 852 861.375 879.125 L 832 654 C 853 631 856 600 830 574 C 773 530 721 478 677 416 C 673 411 669 406 663 399 Z%22/%3E %3Cpath id=%22Band-unten%22 fill=%22%230093F5%22 d=%22M 861.375 879.125 C 837.75 906.25 818 937.5 804 968 C 767 1060 703 1100 627 1100 C 546 1100 480 1044 442 947 C 426 912.5 403.5 883.5 378.375 860.125 L 623.625 851.5 C 638.5 852.25 653 846.5 663 834 C 707 771 757 720 818 668 C 822 664 827 659 832 654 Z%22/%3E %3Cpath id=%22Band-links%22 fill=%22%230093F5%22 d=%22M 378.375 860.125 C 353.25 836.75 325.5 819 299 807 C 214 772 172 696 172 621 C 172 538 223 469 310 430 C 346.5 412 374.5 390 396.875 364 L 420 578 C 400 598 396 636 422 659 C 483 711 537 770 582 830 C 593.5 843.5 608.75 850.75 623.625 851.5 Z%22/%3E %3Cpath id=%22Faltung-oben-rechts%22 fill=%22url(%23Azurverlauf-1)%22 d=%22M 810 290 C 837 349 884 402 951 435 C 851 449 759 467 677 416 C 673 411 669 406 663 399 C 643 378 610 377 589 401 C 663 290 735 239 810 290 Z%22/%3E %3Cpath id=%22Faltung-unten-rechts%22 fill=%22url(%23Azurverlauf-2)%22 d=%22M 942 815 C 883 843 832 907 804 968 C 781 857 769 750 818 668 C 822 664 827 659 832 654 C 853 631 856 600 830 574 C 926 640 990 709 942 815 Z%22/%3E %3Cpath id=%22Faltung-unten-links%22 fill=%22url(%23Azurverlauf-3)%22 d=%22M 442 947 C 410 878 352 831 299 807 C 409 783 498 779 582 830 C 605 857 643 859 663 834 C 602 931 539 994 442 947 Z%22/%3E %3Cpath id=%22Faltung-oben-links%22 fill=%22url(%23Azurverlauf-4)%22 d=%22M 310 430 C 383 394 422 342 450 274 C 477 383 480 500 435 565 C 430 569 424 573 420 578 C 400 598 396 636 422 659 C 327 589 266 523 310 430 Z%22/%3E %3C/svg%3E';
+document.documentElement.style.setProperty('--logo', 'url("' + LOGO + '")');
+document.getElementById('symbolbild').href = LOGO;
+Array.prototype.forEach.call(document.querySelectorAll('img[data-logo]'), function (b) { b.src = LOGO; });
 (function () {
   'use strict';
   var T = {
-    en: { newChat: 'New chat', send: 'Send', stop: 'Stop', ph: 'Write a message…', you: 'You', again: 'Try again', copy: 'Copy', copied: 'Copied',
-          hello: 'Hello, I am Oskaron Nano.', sub: 'A small model that runs on your computer. Ask in English, German, French, Spanish, Italian or Portuguese.',
-          note: 'Runs entirely on your computer. Nano is small and makes mistakes, so check important answers.',
+    en: { daten: 'Data', loading: 'Nano is still loading …', grenze: 'Nano no longer sees anything above this line: the chat is too long for its memory', edit: 'Edit', cancel: 'Cancel', editNote: 'Replaces everything after this question', cont: 'Continue', cutNote: 'Maximum length reached', search: 'Search chats', noHits: 'No chats found', keys: 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search · ↑ edit last question', said: 'Nano answered', ren: 'Rename', mdLabel: 'Model', mdParams: '298 million parameters', mdPlanned: 'Planned', mdLater: 'Later', errLong: 'This message is too long for Nano (it can read about 2,000 tokens). Shorten it and try again.', errCut: 'The answer was interrupted.', deleted: 'Chat deleted', undo: 'Undo', sure: 'Click again to delete all', down: 'Scroll to the end', newChat: 'New chat', send: 'Send', stop: 'Stop', ph: 'Write a message…', you: 'You', again: 'Try again', copy: 'Copy', copied: 'Copied',
+          hello: 'Oskaron',
+          note: 'Nano is small and sometimes makes up facts. Check important answers.',
           err: 'No answer from the model. Is Oskaron still running in the terminal?',
-          settings: 'Settings', lang: 'Language', system: 'System message', systemHint: 'Instructions for every answer, for example “Answer briefly and in German.” Nano was trained without system messages, so it follows them only partly.',
-          temp: 'Creativity', tempHint: 'Low: focused and repeatable. High: more varied, but more mistakes. Recommended: 0.7.',
-          len: 'Maximum answer length', lenHint: 'In tokens (about ¾ of a word each). Nano can remember about 2,000 tokens in total.',
-          rep: 'Avoid repetition', repHint: 'Higher values stop Nano from repeating itself. Recommended: 1.1.',
-          enter: 'Send with Enter (Shift+Enter for a new line)', keep: 'Keep chat history on this computer',
-          reset: 'Reset settings', delAll: 'Delete all chats', done: 'Done', confirmAll: 'Delete all chats? This cannot be undone.',
-          del: 'Delete chat', today: 'Today', earlier: 'Earlier', none: 'No chats yet.', sysOn: 'System message on', tokens: 'tokens', menu: 'Show chats', hide: 'Hide chats', untitled: 'New chat' },
-    de: { newChat: 'Neuer Chat', send: 'Senden', stop: 'Stopp', ph: 'Nachricht schreiben…', you: 'Du', again: 'Nochmal', copy: 'Kopieren', copied: 'Kopiert',
-          hello: 'Hallo, ich bin Oskaron Nano.', sub: 'Ein kleines Modell, das auf deinem Computer läuft. Frag auf Deutsch, Englisch, Französisch, Spanisch, Italienisch oder Portugiesisch.',
-          note: 'Läuft komplett auf deinem Computer. Nano ist klein und macht Fehler, prüfe wichtige Antworten.',
+          settings: 'Settings', lang: 'Language', system: 'System message', systemHint: 'Nano follows these instructions only partly',
+          temp: 'Creativity', tempHint: 'Lower is more precise. Recommended: 0.7',
+          len: 'Answer length', lenHint: 'Longest possible answer',
+          rep: 'Avoid repetition', repHint: 'Recommended: 1.1',
+          enter: 'Send with Enter', keep: 'Save chats',
+          reset: 'Restore defaults', delAll: 'Delete all chats', done: 'Done',
+          del: 'Delete chat', today: 'Today', earlier: 'Earlier', none: 'No chats yet', sysOn: 'System message on', tokens: 'tokens', menu: 'Show chats', hide: 'Hide chats', untitled: 'New chat', tab1: 'General', tab2: 'Answers', sysPh: 'e.g. Answer briefly and in German.', enterHint: 'New line with Shift+Enter', enterOff: 'Send with Ctrl+Enter', keepHint: 'Only in this browser' },
+    de: { daten: 'Daten', loading: 'Nano lädt noch …', grenze: 'Alles über dieser Linie sieht Nano nicht mehr: Der Chat ist zu lang für sein Gedächtnis', edit: 'Bearbeiten', cancel: 'Abbrechen', editNote: 'Ersetzt alles nach dieser Frage', cont: 'Weiterschreiben', cutNote: 'Maximale Länge erreicht', search: 'Chats durchsuchen', noHits: 'Keine Treffer', keys: 'Kürzel: Strg+Umschalt+O neuer Chat · Strg+K suchen · ↑ letzte Frage bearbeiten', said: 'Nano hat geantwortet', ren: 'Umbenennen', mdLabel: 'Modell', mdParams: '298 Millionen Parameter', mdPlanned: 'Geplant', mdLater: 'Später', errLong: 'Diese Nachricht ist zu lang für Nano (es kann etwa 2.000 Tokens lesen). Kürze sie und versuche es noch einmal.', errCut: 'Die Antwort wurde unterbrochen.', deleted: 'Chat gelöscht', undo: 'Rückgängig', sure: 'Nochmal klicken: alle löschen', down: 'Zum Ende', newChat: 'Neuer Chat', send: 'Senden', stop: 'Stopp', ph: 'Nachricht schreiben…', you: 'Du', again: 'Nochmal', copy: 'Kopieren', copied: 'Kopiert',
+          hello: 'Oskaron',
+          note: 'Nano ist klein und erfindet manchmal Fakten. Prüfe wichtige Antworten.',
           err: 'Keine Antwort vom Modell. Läuft Oskaron noch im Terminal?',
-          settings: 'Einstellungen', lang: 'Sprache', system: 'Systemnachricht', systemHint: 'Anweisung für jede Antwort, zum Beispiel „Antworte kurz und auf Deutsch.“ Nano wurde ohne Systemnachrichten trainiert und befolgt sie nur teilweise.',
-          temp: 'Kreativität', tempHint: 'Niedrig: genauer und wiederholbar. Hoch: abwechslungsreicher, aber mehr Fehler. Empfohlen: 0,7.',
-          len: 'Maximale Antwortlänge', lenHint: 'In Tokens (je etwa ¾ Wort). Nano kann sich insgesamt etwa 2.000 Tokens merken.',
-          rep: 'Wiederholungen vermeiden', repHint: 'Höhere Werte verhindern, dass Nano sich wiederholt. Empfohlen: 1,1.',
-          enter: 'Mit Enter senden (Umschalt+Enter für neue Zeile)', keep: 'Chatverlauf auf diesem Computer speichern',
-          reset: 'Einstellungen zurücksetzen', delAll: 'Alle Chats löschen', done: 'Fertig', confirmAll: 'Alle Chats löschen? Das lässt sich nicht rückgängig machen.',
-          del: 'Chat löschen', today: 'Heute', earlier: 'Früher', none: 'Noch keine Chats.', sysOn: 'Systemnachricht an', tokens: 'Tokens', menu: 'Chats zeigen', hide: 'Chats ausblenden', untitled: 'Neuer Chat' },
-    fr: { newChat: 'Nouvelle discussion', send: 'Envoyer', stop: 'Arrêter', ph: 'Écrire un message…', you: 'Vous', again: 'Réessayer', copy: 'Copier', copied: 'Copié',
-          hello: 'Bonjour, je suis Oskaron Nano.', sub: 'Un petit modèle qui fonctionne sur votre ordinateur. Posez vos questions en français, anglais, allemand, espagnol, italien ou portugais.',
-          note: 'Fonctionne entièrement sur votre ordinateur. Nano est petit et fait des erreurs : vérifiez les réponses importantes.',
+          settings: 'Einstellungen', lang: 'Sprache', system: 'Systemnachricht', systemHint: 'Nano befolgt solche Anweisungen nur teilweise',
+          temp: 'Kreativität', tempHint: 'Niedriger ist genauer. Empfohlen: 0,7',
+          len: 'Antwortlänge', lenHint: 'Längste mögliche Antwort',
+          rep: 'Wiederholungen vermeiden', repHint: 'Empfohlen: 1,1',
+          enter: 'Mit Enter senden', keep: 'Chats speichern',
+          reset: 'Standardwerte wiederherstellen', delAll: 'Alle Chats löschen', done: 'Fertig',
+          del: 'Chat löschen', today: 'Heute', earlier: 'Früher', none: 'Noch keine Chats', sysOn: 'Systemnachricht an', tokens: 'Tokens', menu: 'Chats zeigen', hide: 'Chats ausblenden', untitled: 'Neuer Chat', tab1: 'Allgemein', tab2: 'Antworten', sysPh: 'z. B. Antworte kurz und auf Deutsch.', enterHint: 'Neue Zeile mit Umschalt+Enter', enterOff: 'Senden mit Strg+Enter', keepHint: 'Nur in diesem Browser' },
+    fr: { daten: 'Données', loading: 'Nano se charge encore …', grenze: 'Nano ne voit plus ce qui est au-dessus de cette ligne : la discussion est trop longue pour sa mémoire', edit: 'Modifier', cancel: 'Annuler', editNote: 'Remplace tout ce qui suit cette question', cont: 'Continuer', cutNote: 'Longueur maximale atteinte', search: 'Rechercher', noHits: 'Aucun résultat', keys: 'Raccourcis : Ctrl+Maj+O nouvelle discussion · Ctrl+K rechercher · ↑ modifier la dernière question', said: 'Nano a répondu', ren: 'Renommer', mdLabel: 'Modèle', mdParams: '298 millions de paramètres', mdPlanned: 'Prévu', mdLater: 'Plus tard', errLong: 'Ce message est trop long pour Nano (il peut lire environ 2 000 tokens). Raccourcissez-le et réessayez.', errCut: 'La réponse a été interrompue.', deleted: 'Discussion supprimée', undo: 'Annuler', sure: 'Cliquez à nouveau pour tout supprimer', down: 'Aller à la fin', newChat: 'Nouvelle discussion', send: 'Envoyer', stop: 'Arrêter', ph: 'Écrire un message…', you: 'Vous', again: 'Réessayer', copy: 'Copier', copied: 'Copié',
+          hello: 'Oskaron',
+          note: 'Nano est petit et invente parfois des faits. Vérifiez les réponses importantes.',
           err: 'Pas de réponse du modèle. Oskaron tourne-t-il encore dans le terminal ?',
-          settings: 'Réglages', lang: 'Langue', system: 'Message système', systemHint: 'Consigne pour chaque réponse, par exemple « Réponds brièvement en français. » Nano a été entraîné sans messages système et ne les suit qu’en partie.',
-          temp: 'Créativité', tempHint: 'Bas : précis et reproductible. Haut : plus varié, mais plus d’erreurs. Recommandé : 0,7.',
-          len: 'Longueur maximale de la réponse', lenHint: 'En tokens (environ ¾ de mot chacun). Nano retient environ 2 000 tokens au total.',
-          rep: 'Éviter les répétitions', repHint: 'Des valeurs plus hautes empêchent Nano de se répéter. Recommandé : 1,1.',
-          enter: 'Envoyer avec Entrée (Maj+Entrée pour une nouvelle ligne)', keep: 'Garder l’historique sur cet ordinateur',
-          reset: 'Réinitialiser', delAll: 'Supprimer toutes les discussions', done: 'Terminé', confirmAll: 'Supprimer toutes les discussions ? C’est définitif.',
-          del: 'Supprimer la discussion', today: 'Aujourd’hui', earlier: 'Plus tôt', none: 'Aucune discussion.', sysOn: 'Message système actif', tokens: 'tokens', menu: 'Afficher les discussions', hide: 'Masquer les discussions', untitled: 'Nouvelle discussion' },
-    es: { newChat: 'Nuevo chat', send: 'Enviar', stop: 'Detener', ph: 'Escribe un mensaje…', you: 'Tú', again: 'Reintentar', copy: 'Copiar', copied: 'Copiado',
-          hello: 'Hola, soy Oskaron Nano.', sub: 'Un modelo pequeño que funciona en tu ordenador. Pregunta en español, inglés, alemán, francés, italiano o portugués.',
-          note: 'Funciona por completo en tu ordenador. Nano es pequeño y se equivoca: comprueba las respuestas importantes.',
+          settings: 'Réglages', lang: 'Langue', system: 'Message système', systemHint: 'Nano ne suit ces consignes qu’en partie',
+          temp: 'Créativité', tempHint: 'Plus bas : plus précis. Conseillé : 0,7',
+          len: 'Longueur', lenHint: 'Réponse la plus longue possible',
+          rep: 'Éviter les répétitions', repHint: 'Conseillé : 1,1',
+          enter: 'Envoyer avec Entrée', keep: 'Enregistrer les discussions',
+          reset: 'Valeurs par défaut', delAll: 'Supprimer toutes les discussions', done: 'Terminé',
+          del: 'Supprimer la discussion', today: 'Aujourd’hui', earlier: 'Plus tôt', none: 'Aucune discussion', sysOn: 'Message système actif', tokens: 'tokens', menu: 'Afficher les discussions', hide: 'Masquer les discussions', untitled: 'Nouvelle discussion', tab1: 'Général', tab2: 'Réponses', sysPh: 'p. ex. Réponds brièvement en français.', enterHint: 'Nouvelle ligne avec Maj+Entrée', enterOff: 'Envoyer avec Ctrl+Entrée', keepHint: 'Seulement dans ce navigateur' },
+    es: { daten: 'Datos', loading: 'Nano aún se está cargando …', grenze: 'Nano ya no ve lo que está sobre esta línea: el chat es demasiado largo para su memoria', edit: 'Editar', cancel: 'Cancelar', editNote: 'Sustituye todo lo que sigue a esta pregunta', cont: 'Seguir escribiendo', cutNote: 'Longitud máxima alcanzada', search: 'Buscar chats', noHits: 'Sin resultados', keys: 'Atajos: Ctrl+Mayús+O nuevo chat · Ctrl+K buscar · ↑ editar la última pregunta', said: 'Nano ha respondido', ren: 'Cambiar nombre', mdLabel: 'Modelo', mdParams: '298 millones de parámetros', mdPlanned: 'Previsto', mdLater: 'Más adelante', errLong: 'Este mensaje es demasiado largo para Nano (puede leer unos 2.000 tokens). Acórtalo y vuelve a intentarlo.', errCut: 'La respuesta se interrumpió.', deleted: 'Chat borrado', undo: 'Deshacer', sure: 'Haz clic otra vez para borrar todo', down: 'Ir al final', newChat: 'Nuevo chat', send: 'Enviar', stop: 'Detener', ph: 'Escribe un mensaje…', you: 'Tú', again: 'Reintentar', copy: 'Copiar', copied: 'Copiado',
+          hello: 'Oskaron',
+          note: 'Nano es pequeño y a veces inventa datos. Comprueba las respuestas importantes.',
           err: 'El modelo no responde. ¿Sigue Oskaron en marcha en la terminal?',
-          settings: 'Ajustes', lang: 'Idioma', system: 'Mensaje de sistema', systemHint: 'Instrucción para cada respuesta, por ejemplo «Responde brevemente en español.» Nano se entrenó sin mensajes de sistema y solo los sigue en parte.',
-          temp: 'Creatividad', tempHint: 'Bajo: preciso y repetible. Alto: más variado, pero con más errores. Recomendado: 0,7.',
-          len: 'Longitud máxima de la respuesta', lenHint: 'En tokens (unos ¾ de palabra cada uno). Nano recuerda unos 2.000 tokens en total.',
-          rep: 'Evitar repeticiones', repHint: 'Valores más altos evitan que Nano se repita. Recomendado: 1,1.',
-          enter: 'Enviar con Intro (Mayús+Intro para nueva línea)', keep: 'Guardar el historial en este ordenador',
-          reset: 'Restablecer ajustes', delAll: 'Borrar todos los chats', done: 'Listo', confirmAll: '¿Borrar todos los chats? No se puede deshacer.',
-          del: 'Borrar chat', today: 'Hoy', earlier: 'Antes', none: 'Aún no hay chats.', sysOn: 'Mensaje de sistema activo', tokens: 'tokens', menu: 'Mostrar chats', hide: 'Ocultar chats', untitled: 'Nuevo chat' },
-    it: { newChat: 'Nuova chat', send: 'Invia', stop: 'Ferma', ph: 'Scrivi un messaggio…', you: 'Tu', again: 'Riprova', copy: 'Copia', copied: 'Copiato',
-          hello: 'Ciao, sono Oskaron Nano.', sub: 'Un piccolo modello che funziona sul tuo computer. Chiedi in italiano, inglese, tedesco, francese, spagnolo o portoghese.',
-          note: 'Funziona interamente sul tuo computer. Nano è piccolo e sbaglia: controlla le risposte importanti.',
+          settings: 'Ajustes', lang: 'Idioma', system: 'Mensaje de sistema', systemHint: 'Nano solo sigue estas instrucciones en parte',
+          temp: 'Creatividad', tempHint: 'Más bajo es más preciso. Recomendado: 0,7',
+          len: 'Longitud', lenHint: 'Respuesta más larga posible',
+          rep: 'Evitar repeticiones', repHint: 'Recomendado: 1,1',
+          enter: 'Enviar con Intro', keep: 'Guardar chats',
+          reset: 'Restaurar valores', delAll: 'Borrar todos los chats', done: 'Listo',
+          del: 'Borrar chat', today: 'Hoy', earlier: 'Antes', none: 'Aún no hay chats', sysOn: 'Mensaje de sistema activo', tokens: 'tokens', menu: 'Mostrar chats', hide: 'Ocultar chats', untitled: 'Nuevo chat', tab1: 'General', tab2: 'Respuestas', sysPh: 'p. ej. Responde breve y en español.', enterHint: 'Nueva línea con Mayús+Intro', enterOff: 'Enviar con Ctrl+Intro', keepHint: 'Solo en este navegador' },
+    it: { daten: 'Dati', loading: 'Nano si sta ancora caricando …', grenze: 'Nano non vede più ciò che sta sopra questa linea: la chat è troppo lunga per la sua memoria', edit: 'Modifica', cancel: 'Annulla', editNote: 'Sostituisce tutto dopo questa domanda', cont: 'Continua a scrivere', cutNote: 'Lunghezza massima raggiunta', search: 'Cerca nelle chat', noHits: 'Nessun risultato', keys: 'Scorciatoie: Ctrl+Maiusc+O nuova chat · Ctrl+K cerca · ↑ modifica l’ultima domanda', said: 'Nano ha risposto', ren: 'Rinomina', mdLabel: 'Modello', mdParams: '298 milioni di parametri', mdPlanned: 'Previsto', mdLater: 'Più avanti', errLong: 'Questo messaggio è troppo lungo per Nano (può leggere circa 2.000 token). Accorcialo e riprova.', errCut: 'La risposta è stata interrotta.', deleted: 'Chat eliminata', undo: 'Annulla', sure: 'Clicca di nuovo per eliminare tutto', down: 'Vai alla fine', newChat: 'Nuova chat', send: 'Invia', stop: 'Ferma', ph: 'Scrivi un messaggio…', you: 'Tu', again: 'Riprova', copy: 'Copia', copied: 'Copiato',
+          hello: 'Oskaron',
+          note: 'Nano è piccolo e a volte inventa fatti. Controlla le risposte importanti.',
           err: 'Nessuna risposta dal modello. Oskaron è ancora in esecuzione nel terminale?',
-          settings: 'Impostazioni', lang: 'Lingua', system: 'Messaggio di sistema', systemHint: 'Istruzione per ogni risposta, ad esempio «Rispondi in breve e in italiano.» Nano è stato addestrato senza messaggi di sistema e li segue solo in parte.',
-          temp: 'Creatività', tempHint: 'Basso: preciso e ripetibile. Alto: più vario, ma con più errori. Consigliato: 0,7.',
-          len: 'Lunghezza massima della risposta', lenHint: 'In token (circa ¾ di parola ciascuno). Nano ricorda circa 2.000 token in tutto.',
-          rep: 'Evitare ripetizioni', repHint: 'Valori più alti impediscono a Nano di ripetersi. Consigliato: 1,1.',
-          enter: 'Invia con Invio (Maiusc+Invio per andare a capo)', keep: 'Salva la cronologia su questo computer',
-          reset: 'Ripristina impostazioni', delAll: 'Elimina tutte le chat', done: 'Fatto', confirmAll: 'Eliminare tutte le chat? Non si può annullare.',
-          del: 'Elimina chat', today: 'Oggi', earlier: 'Prima', none: 'Ancora nessuna chat.', sysOn: 'Messaggio di sistema attivo', tokens: 'token', menu: 'Mostra chat', hide: 'Nascondi chat', untitled: 'Nuova chat' },
-    pt: { newChat: 'Nova conversa', send: 'Enviar', stop: 'Parar', ph: 'Escreva uma mensagem…', you: 'Você', again: 'Tentar de novo', copy: 'Copiar', copied: 'Copiado',
-          hello: 'Olá, eu sou o Oskaron Nano.', sub: 'Um modelo pequeno que funciona no seu computador. Pergunte em português, inglês, alemão, francês, espanhol ou italiano.',
-          note: 'Funciona inteiramente no seu computador. O Nano é pequeno e erra: verifique as respostas importantes.',
+          settings: 'Impostazioni', lang: 'Lingua', system: 'Messaggio di sistema', systemHint: 'Nano segue queste istruzioni solo in parte',
+          temp: 'Creatività', tempHint: 'Più basso è più preciso. Consigliato: 0,7',
+          len: 'Lunghezza', lenHint: 'Risposta più lunga possibile',
+          rep: 'Evitare ripetizioni', repHint: 'Consigliato: 1,1',
+          enter: 'Invia con Invio', keep: 'Salva le chat',
+          reset: 'Ripristina predefiniti', delAll: 'Elimina tutte le chat', done: 'Fatto',
+          del: 'Elimina chat', today: 'Oggi', earlier: 'Prima', none: 'Ancora nessuna chat', sysOn: 'Messaggio di sistema attivo', tokens: 'token', menu: 'Mostra chat', hide: 'Nascondi chat', untitled: 'Nuova chat', tab1: 'Generali', tab2: 'Risposte', sysPh: 'es. Rispondi in breve e in italiano.', enterHint: 'A capo con Maiusc+Invio', enterOff: 'Invia con Ctrl+Invio', keepHint: 'Solo in questo browser' },
+    pt: { daten: 'Dados', loading: 'O Nano ainda está a carregar …', grenze: 'O Nano já não vê o que está acima desta linha: a conversa é demasiado longa para a sua memória', edit: 'Editar', cancel: 'Cancelar', editNote: 'Substitui tudo depois desta pergunta', cont: 'Continuar a escrever', cutNote: 'Comprimento máximo atingido', search: 'Procurar conversas', noHits: 'Sem resultados', keys: 'Atalhos: Ctrl+Shift+O nova conversa · Ctrl+K procurar · ↑ editar a última pergunta', said: 'O Nano respondeu', ren: 'Mudar o nome', mdLabel: 'Modelo', mdParams: '298 milhões de parâmetros', mdPlanned: 'Previsto', mdLater: 'Mais tarde', errLong: 'Esta mensagem é demasiado longa para o Nano (consegue ler cerca de 2.000 tokens). Encurte-a e tente novamente.', errCut: 'A resposta foi interrompida.', deleted: 'Conversa apagada', undo: 'Anular', sure: 'Clique novamente para apagar tudo', down: 'Ir para o fim', newChat: 'Nova conversa', send: 'Enviar', stop: 'Parar', ph: 'Escreva uma mensagem…', you: 'Você', again: 'Tentar de novo', copy: 'Copiar', copied: 'Copiado',
+          hello: 'Oskaron',
+          note: 'O Nano é pequeno e às vezes inventa factos. Verifique as respostas importantes.',
           err: 'Sem resposta do modelo. O Oskaron ainda está a correr no terminal?',
-          settings: 'Definições', lang: 'Idioma', system: 'Mensagem de sistema', systemHint: 'Instrução para cada resposta, por exemplo «Responde de forma breve e em português.» O Nano foi treinado sem mensagens de sistema e só as segue em parte.',
-          temp: 'Criatividade', tempHint: 'Baixo: preciso e repetível. Alto: mais variado, mas com mais erros. Recomendado: 0,7.',
-          len: 'Comprimento máximo da resposta', lenHint: 'Em tokens (cerca de ¾ de palavra cada). O Nano lembra-se de cerca de 2.000 tokens no total.',
-          rep: 'Evitar repetições', repHint: 'Valores mais altos impedem o Nano de se repetir. Recomendado: 1,1.',
-          enter: 'Enviar com Enter (Shift+Enter para nova linha)', keep: 'Guardar o histórico neste computador',
-          reset: 'Repor definições', delAll: 'Apagar todas as conversas', done: 'Concluído', confirmAll: 'Apagar todas as conversas? Não é possível desfazer.',
-          del: 'Apagar conversa', today: 'Hoje', earlier: 'Antes', none: 'Ainda sem conversas.', sysOn: 'Mensagem de sistema ativa', tokens: 'tokens', menu: 'Mostrar conversas', hide: 'Ocultar conversas', untitled: 'Nova conversa' }
+          settings: 'Definições', lang: 'Idioma', system: 'Mensagem de sistema', systemHint: 'O Nano só segue estas instruções em parte',
+          temp: 'Criatividade', tempHint: 'Mais baixo é mais preciso. Recomendado: 0,7',
+          len: 'Comprimento', lenHint: 'Resposta mais longa possível',
+          rep: 'Evitar repetições', repHint: 'Recomendado: 1,1',
+          enter: 'Enviar com Enter', keep: 'Guardar conversas',
+          reset: 'Repor predefinições', delAll: 'Apagar todas as conversas', done: 'Concluído',
+          del: 'Apagar conversa', today: 'Hoje', earlier: 'Antes', none: 'Ainda sem conversas', sysOn: 'Mensagem de sistema ativa', tokens: 'tokens', menu: 'Mostrar conversas', hide: 'Ocultar conversas', untitled: 'Nova conversa', tab1: 'Geral', tab2: 'Respostas', sysPh: 'p. ex. Responde de forma breve em português.', enterHint: 'Nova linha com Shift+Enter', enterOff: 'Enviar com Ctrl+Enter', keepHint: 'Apenas neste navegador' }
   };
   var NAMEN = { en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português' };
   var STANDARD = { system: '', temperature: 0.7, max_tokens: 700, repeat_penalty: 1.1, enter: true, speichern: true };
   var MAX_CHARS = 5000;  // 2.048 Tokens Kontext: nur die letzten Nachrichten mitschicken
 
   var q = new URLSearchParams(location.search);
-  var API = (q.get('api') || '').replace(/\/$/, '') + '/v1/chat/completions';
+  function lokal(host) { return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'; }
+  var BASIS = '';
+  try { var ziel = q.get('api') ? new URL(q.get('api')) : null; if (ziel && lokal(ziel.hostname)) BASIS = ziel.origin; } catch (e) {}
+  var API = BASIS + '/v1/chat/completions';
   var MODEL = q.get('model') || 'oskaron-nano';
 
   var $ = function (id) { return document.getElementById(id); };
@@ -306,8 +575,9 @@
   var lang = T[start] ? start : 'en';
   var einst = Object.assign({}, STANDARD, lesen('oskaron-einst', {}));
   var chats = einst.speichern ? lesen('oskaron-chats', []) : [];
+  if (!Array.isArray(chats)) chats = [];
   var aktiv = null;      // id des offenen Chats
-  var laeuft = null;     // AbortController der laufenden Antwort
+  var laeuft = null;     // laufende Antwort: { ctrl, chat, antwort }
   var gezeigt = 0;       // wie viele Nachrichten schon gezeichnet sind (nur neue werden animiert)
 
   var feed = $('feed'), input = $('input'), form = $('form'), sendBtn = $('send'), main = $('main');
@@ -320,101 +590,316 @@
   /* ---------- Texte ---------- */
   function texte() {
     document.documentElement.lang = lang;
+    $('neuKopf').setAttribute('aria-label', t('newChat')); $('neuKopf').title = t('newChat'); $('runter').setAttribute('aria-label', t('down'));
+    $('aufklappen').title = t('menu'); $('zuklappen').title = t('hide'); $('rueck').textContent = t('undo'); sicherZurueck();
     $('neuText').textContent = t('newChat');
     $('einstText').textContent = t('settings');
     $('aufklappen').setAttribute('aria-label', t('menu')); $('zuklappen').setAttribute('aria-label', t('hide'));
     input.placeholder = t('ph');
     $('note').textContent = t('note');
-    sendBtn.textContent = laeuft ? t('stop') : t('send');
+    knopfStand();
     $('einstTitel').textContent = t('settings');
     $('lSprache').textContent = t('lang'); $('lSystem').textContent = t('system'); $('hSystem').textContent = t('systemHint');
     $('lTemp').textContent = t('temp'); $('hTemp').textContent = t('tempHint');
     $('lLaenge').textContent = t('len'); $('hLaenge').textContent = t('lenHint');
     $('lWdh').textContent = t('rep'); $('hWdh').textContent = t('repHint');
-    $('lEnter').textContent = t('enter'); $('lSpeichern').textContent = t('keep');
-    $('standard').textContent = t('reset'); $('allesWeg').textContent = t('delAll'); $('fertig').textContent = t('done');
+    $('lEnter').textContent = t('enter'); $('lSpeichern').textContent = t('keep'); $('hSpeichern').textContent = t('keepHint'); $('r1').textContent = t('tab1'); $('r2').textContent = t('tab2'); $('system').placeholder = t('sysPh');
+    $('standard').textContent = t('reset');
     $('schliessen').setAttribute('aria-label', t('done'));
     $('sysmarke').textContent = t('sysOn');
+    $('modellKnopf').setAttribute('aria-label', t('mdLabel') + ': Oskaron Nano'); $('modellKnopf').title = t('mdLabel'); $('modellMenu').setAttribute('aria-label', t('mdLabel'));
+    $('mdNano').textContent = t('mdParams'); $('mdMini').textContent = t('mdPlanned'); $('mdPlus').textContent = t('mdLater'); $('mdPro').textContent = t('mdLater');
+    $('suche').placeholder = t('search'); $('suche').setAttribute('aria-label', t('search')); $('suche').title = t('search') + ' (' + (lang === 'de' ? 'Strg' : 'Ctrl') + '+K)';
+    $('neu').title = t('newChat') + (lang === 'de' ? ' (Strg+Umschalt+O)' : ' (Ctrl+Shift+O)');
+    $('lSicherung').textContent = t('daten'); kuerzel();
     sprachknoepfe(); werte(); liste(); kopf(); zeichnen(true);
   }
 
   /* ---------- Seitenleiste ---------- */
   function liste() {
-    var nav = $('liste'); nav.innerHTML = '';
+    var nav = $('liste');
+    if (nav.querySelector('.feldname') && nav.contains(document.activeElement)) return;
+    var alt = {}, gleiche = nav.dataset.suche === $('suche').value;
+    Array.prototype.forEach.call(nav.querySelectorAll('.chat'), function (z) { alt[z.dataset.id] = z.getBoundingClientRect().top; });
+    nav.innerHTML = ''; nav.dataset.suche = $('suche').value;
+    if (gleiche && !tastatur && !ruhig() && nav.animate) Promise.resolve().then(function () {
+      Array.prototype.forEach.call(nav.querySelectorAll('.chat'), function (z) {
+        if (!(z.dataset.id in alt) || z.classList.contains('rein')) return;
+        var weg = alt[z.dataset.id] - z.getBoundingClientRect().top;
+        if (Math.abs(weg) > 1) z.animate([{ transform: 'translateY(' + weg + 'px)' }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+      });
+    });
+    $('sucheBox').hidden = !chats.length;
+    if (!chats.length) $('suche').value = '';
+    var gesucht = $('suche').value.trim().toLocaleLowerCase(lang);
+    function passt(c) {
+      if (!gesucht) return true;
+      return [c.title || ''].concat(c.messages.map(function (m) { return m.content || ''; })).some(function (x) { return x.toLocaleLowerCase(lang).indexOf(gesucht) >= 0; });
+    }
     if (!chats.length) { var l = document.createElement('div'); l.className = 'leer'; l.textContent = t('none'); nav.appendChild(l); return; }
     var heute = new Date(); heute.setHours(0, 0, 0, 0);
-    var sortiert = chats.slice().sort(function (a, b) { return b.updated - a.updated; });
+    var sortiert = chats.filter(passt).sort(function (a, b) { return b.updated - a.updated; });
+    if (!sortiert.length) { var k = document.createElement('div'); k.className = 'leer'; k.textContent = t('noHits'); nav.appendChild(k); return; }
     var gruppe = null;
     sortiert.forEach(function (c) {
       var g = c.updated >= heute.getTime() ? t('today') : t('earlier');
       if (g !== gruppe) { gruppe = g; var h = document.createElement('div'); h.className = 'gruppe'; h.textContent = g; nav.appendChild(h); }
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'chat' + (c.id === aktiv ? ' an' : '') + (c.frisch ? ' rein' : '');
-      delete c.frisch;
-      var s = document.createElement('span'); s.textContent = c.title || t('untitled'); b.appendChild(s);
-      b.addEventListener('click', function () { oeffnen(c.id); });
-      var x = document.createElement('span'); x.className = 'weg'; x.setAttribute('role', 'button'); x.tabIndex = 0; x.setAttribute('aria-label', t('del'));
-      x.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-      function weg(e) { e.stopPropagation(); loeschen(c.id); }
-      x.addEventListener('click', weg); x.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') weg(e); });
-      b.appendChild(x);
+      var b = document.createElement('div'); b.className = 'chat' + (c.id === aktiv ? ' an' : '') + (c.frisch ? ' rein' : '');
+      delete c.frisch; b.dataset.id = c.id;
+      var s = document.createElement('button'); s.type = 'button'; s.className = 'auf'; s.textContent = c.title || t('untitled'); s.title = s.textContent;
+      if (c.id === aktiv) s.setAttribute('aria-current', 'true');
+      s.addEventListener('click', function () { oeffnen(c.id); });
+      var x = document.createElement('button'); x.type = 'button'; x.className = 'weg'; x.setAttribute('aria-label', t('del')); x.title = t('del');
+      x.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.8 7v3.5M9.2 7v3.5"/></svg>';
+      x.addEventListener('click', function () { loeschen(c.id); });
+      var u = document.createElement('button'); u.type = 'button'; u.className = 'ren'; u.setAttribute('aria-label', t('ren')); u.title = t('ren');
+      u.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 2.8a1.7 1.7 0 0 1 2.5 2.5L5.6 12.9 2.5 13.5l.6-3.1z"/><path d="M9.5 4l2.5 2.5"/></svg>';
+      u.addEventListener('click', function () { umbenennen(c, b, s); });
+      s.addEventListener('dblclick', function () { umbenennen(c, b, s); });
+      b.appendChild(s); b.appendChild(u); b.appendChild(x);
       nav.appendChild(b);
     });
   }
-  function handy() { return window.innerWidth <= 760; }
-  function oeffnen(id) { if (laeuft) laeuft.abort(); aktiv = id; gezeigt = 0; liste(); kopf(); zeichnen(); if (handy()) seite(false); input.focus(); }
-  function neuerChat() { if (laeuft) laeuft.abort(); aktiv = null; gezeigt = 0; liste(); kopf(); zeichnen(); if (handy()) seite(false); input.focus(); }
+  // Titel direkt in der Liste aendern: Enter oder Klick daneben speichert, Esc verwirft. Ein leerer Name aendert nichts.
+  function umbenennen(c, zeile, titelKnopf) {
+    if (zeile.querySelector('.feldname')) return;
+    var f = document.createElement('input'); f.type = 'text'; f.className = 'feldname'; f.maxLength = 80; f.value = c.title || t('untitled'); f.setAttribute('aria-label', t('ren'));
+    var fertig = false;
+    function ende(speichern, zurueck) {
+      if (fertig) return; fertig = true;
+      var neu = f.value.replace(/\s+/g, ' ').trim();
+      if (speichern && neu && neu !== c.title) { c.title = neu; merken(); kopf(); }
+      titelKnopf.textContent = c.title || t('untitled'); titelKnopf.title = titelKnopf.textContent;
+      if (f.parentNode) f.parentNode.replaceChild(titelKnopf, f);
+      if (zurueck) titelKnopf.focus();
+    }
+    f.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ende(true, true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ende(false, true); }
+    });
+    f.addEventListener('blur', function () { ende(true, false); });
+    zeile.replaceChild(f, titelKnopf); f.focus(); f.select();
+  }
+  function handy() { return window.matchMedia('(max-width: 760px)').matches; }
+  function fokus() { if (!window.matchMedia('(hover: none)').matches) input.focus(); }
+  function zeigen(id) { stoppen(); bearbeitung = null; aktiv = id; gezeigt = 0; liste(); kopf(); zeichnen(); if (handy()) seite(false); fokus(); }
+  function oeffnen(id) { if (id === aktiv) { if (handy()) seite(false); return; } zeigen(id); }
+  function neuerChat() { zeigen(null); }
+  var geloescht = null, toastUhr = null;
   function loeschen(id) {
-    if (id === aktiv && laeuft) laeuft.abort();
+    if (laeuft && laeuft.chat.id === id) stoppen();
+    var weg = chats.filter(function (c) { return c.id === id; })[0]; if (!weg) return;
+    geloescht = { chat: weg, offen: id === aktiv };
     chats = chats.filter(function (c) { return c.id !== id; }); merken();
     if (id === aktiv) { aktiv = null; gezeigt = 0; zeichnen(); }
-    liste(); kopf();
+    var zeile = Array.prototype.filter.call($('liste').querySelectorAll('.chat'), function (z) { return z.dataset.id === id; })[0];
+    if (zeile && zeile.animate && !ruhig()) {
+      zeile.style.pointerEvents = 'none';
+      zeile.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-24px)' }], { duration: 160, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' });
+      setTimeout(liste, 160);
+    } else liste();
+    kopf();
+    melden(t('deleted'), true);
+  }
+  // Kurz ausblenden (Maus); bei Esc sofort, damit die Tastatur nicht wartet
+  function verbergen(el, sofort) {
+    clearTimeout(el.uhr);
+    if (el.hidden) return;
+    if (sofort || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.classList.remove('geht'); el.hidden = true; return; }
+    el.classList.add('geht'); el.uhr = setTimeout(function () { el.classList.remove('geht'); el.hidden = true; }, 140);
+  }
+  function einblenden(el) { clearTimeout(el.uhr); el.classList.remove('geht'); el.hidden = false; }
+  function toastZu(weich) { verbergen($('toast'), weich !== true); geloescht = null; }
+  function melden(text, mitRueckgaengig) {
+    $('toastText').textContent = text; $('rueck').hidden = !mitRueckgaengig; einblenden($('toast'));
+    clearTimeout(toastUhr); toastUhr = setTimeout(function () { toastZu(true); }, 6000);
   }
   function seite(auf) { document.body.classList.toggle('zu', !auf); if (!handy()) schreiben('oskaron-seite', auf); }
 
   function kopf() {
     var c = chat();
     $('titel').innerHTML = '';
-    var b = document.createElement('b'); b.textContent = c ? (c.title || t('untitled')) : 'Oskaron Nano';
-    $('titel').appendChild(b);
+    $('titel').textContent = c ? (c.title || t('untitled')) : '';
+    document.title = c ? (c.title || t('untitled')) + ' · Oskaron' : 'Oskaron';
     $('sysmarke').hidden = !einst.system.trim();
   }
 
   /* ---------- Nachrichten ---------- */
   function knopf(text, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); return b; }
+  var S_KOPIE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1.5 1.5 0 0 0-1.5 1.5v6a1 1 0 0 0 1 1h.5"/></svg>',
+      S_HAKEN = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+      S_STIFT = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 2.8a1.7 1.7 0 0 1 2.5 2.5L5.6 12.9 2.5 13.5l.6-3.1z"/><path d="M9.5 4l2.5 2.5"/></svg>',
+      S_NEU = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.1"/><path d="M12 1.5V4H9.5"/></svg>';
+  function benennen(b, name) { b.setAttribute('aria-label', name); b.title = name; }
+  function symbol(bild, name, fn) { var b = knopf('', fn); b.innerHTML = bild; benennen(b, name); return b; }
+  function kopierSymbol(text) {
+    return symbol(S_KOPIE, t('copy'), function (e) {
+      var b = e.currentTarget;
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function () {
+        b.innerHTML = S_HAKEN; b.classList.add('ok'); benennen(b, t('copied')); $('ansage').textContent = t('copied');
+        setTimeout(function () { b.classList.remove('ok'); b.innerHTML = S_KOPIE; benennen(b, t('copy')); }, 1400);
+      });
+    });
+  }
+  function kopieren(text, b) {
+    if (!navigator.clipboard) return;
+    navigator.clipboard.writeText(text).then(function () { b.textContent = t('copied'); setTimeout(function () { b.textContent = t('copy'); }, 1400); });
+  }
+  // Nur Codebloecke, `Code`, **fett** und Ueberschriften. Alles wird als Text eingesetzt, nie als HTML.
+  function inZeile(ziel, text) {
+    text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach(function (teil) {
+      if (!teil) return;
+      var el = null;
+      if (teil.length > 2 && teil.charAt(0) === '`' && teil.slice(-1) === '`') { el = document.createElement('code'); el.textContent = teil.slice(1, -1); }
+      else if (teil.length > 4 && teil.slice(0, 2) === '**' && teil.slice(-2) === '**') { el = document.createElement('strong'); el.textContent = teil.slice(2, -2); }
+      ziel.appendChild(el || document.createTextNode(teil));
+    });
+  }
+  // Absaetze, nummerierte und Punkte-Listen, Ueberschriften. Eingerueckte Folgezeilen gehoeren zum Listenpunkt.
+  function bloecke(ziel, text) {
+    var absatz = null, liste = null, punkt = null, leerzeile = false;
+    text.split('\n').forEach(function (zeile) {
+      var num = zeile.match(/^\s{0,3}(\d{1,3})[.)]\s+(.*)$/), strich = zeile.match(/^\s{0,3}[-*•]\s+(.*)$/);
+      if (num || strich) {
+        var art = num ? 'OL' : 'UL';
+        if (!liste || liste.tagName !== art) {
+          liste = document.createElement(art); if (num && +num[1] !== 1) liste.start = +num[1];
+          ziel.appendChild(liste);
+        }
+        punkt = document.createElement('li'); if (num) punkt.value = +num[1];
+        inZeile(punkt, num ? num[2].replace(/\s+$/, '') : strich[1].replace(/\s+$/, ''));
+        liste.appendChild(punkt); absatz = null; leerzeile = false;
+        return;
+      }
+      if (!zeile.trim()) { absatz = null; leerzeile = true; return; }
+      if (punkt && liste && !leerzeile && /^\s{2,}/.test(zeile)) { punkt.appendChild(document.createTextNode('\n')); inZeile(punkt, zeile.trim()); return; }
+      liste = null; punkt = null; leerzeile = false;
+      var u = zeile.match(/^#{1,6}\s+(.*)$/);
+      if (!absatz || u) { absatz = document.createElement('div'); absatz.className = 'absatz'; ziel.appendChild(absatz); }
+      else absatz.appendChild(document.createTextNode('\n'));
+      if (u) { var st = document.createElement('strong'); st.textContent = u[1].replace(/\*\*/g, ''); absatz.appendChild(st); absatz = null; }
+      else inZeile(absatz, zeile.replace(/\s+$/, ''));
+    });
+  }
+  function formatieren(ziel, text) {
+    ziel.textContent = '';
+    text.split(/^[ \t]*```[^\n]*$/m).forEach(function (teil, i) {
+      if (i % 2) {
+        var code = teil.replace(/^\n|\n$/g, '');
+        var box = document.createElement('div'); box.className = 'codeblock';
+        var pre = document.createElement('pre'), c = document.createElement('code'); c.textContent = code; pre.appendChild(c); box.appendChild(pre);
+        box.appendChild(knopf(t('copy'), function (e) { kopieren(code, e.currentTarget); }));
+        ziel.appendChild(box);
+      } else bloecke(ziel, teil);
+    });
+  }
+  function fehlerText(m) { return m.error === 'lang' ? t('errLong') : t('err'); }
   function nachricht(m, i, v) {
+    var live = !!(laeuft && laeuft.antwort === m);
     var d = document.createElement('div');
-    d.className = 'msg ' + (m.role === 'user' ? 'user' : m.error ? 'error' : 'bot');
+    d.className = 'msg ' + (m.role === 'user' ? 'user' : m.error ? 'error' : 'bot') + (i === v.length - 1 ? ' letzte' : '');
     var who = document.createElement('div'); who.className = 'who'; who.textContent = m.role === 'user' ? t('you') : 'Oskaron Nano';
-    var tx = document.createElement('div'); tx.className = 'text'; tx.textContent = m.error ? t('err') : m.content;
+    var tx = document.createElement('div'); tx.className = 'text';
+    if (m.error) tx.textContent = fehlerText(m);
+    else if (m.role === 'user') tx.textContent = m.content;
+    else if (live && !m.content) tx.innerHTML = '<span class="denkt" aria-label="…"><i></i><i></i><i></i></span>';
+    else formatieren(tx, m.content);
+    if (live) { tx.setAttribute('data-live', ''); if (m.content) tx.classList.add('cursor'); }
+    if (m.role === 'user' && bearbeitung && bearbeitung.nachricht === m) { d.appendChild(who); d.appendChild(editor(m, v)); return d; }
     d.appendChild(who); d.appendChild(tx);
-    if (m.role === 'assistant' && i === v.length - 1 && !laeuft) {
+    if (m.teil) { var h = document.createElement('div'); h.className = 'hinweis'; h.textContent = t('errCut'); d.appendChild(h); }
+    var letzte = i === v.length - 1;
+    if (m.abgeschnitten && letzte && !live) { var g = document.createElement('div'); g.className = 'gekuerzt'; g.textContent = t('cutNote'); d.appendChild(g); }
+    if (m.role === 'user' && !laeuft) {
+      var eigene = document.createElement('div'); eigene.className = 'tools';
+      eigene.appendChild(kopierSymbol(m.content));
+      eigene.appendChild(symbol(S_STIFT, t('edit'), function () { bearbeiten(m); }));
+      d.appendChild(eigene);
+    }
+    if (m.role === 'assistant' && !live) {
       var tools = document.createElement('div'); tools.className = 'tools';
-      if (!m.error) tools.appendChild(knopf(t('copy'), function (e) {
-        var b = e.currentTarget;
-        if (navigator.clipboard) navigator.clipboard.writeText(m.content).then(function () { b.textContent = t('copied'); setTimeout(function () { b.textContent = t('copy'); }, 1400); });
-      }));
-      tools.appendChild(knopf(t('again'), nochmal));
-      d.appendChild(tools);
+      if (m.abgeschnitten && letzte && !laeuft) { var mehr = knopf(t('cont'), weiterschreiben); mehr.className = 'wort'; tools.appendChild(mehr); }
+      if (!m.error) tools.appendChild(kopierSymbol(m.content));
+      if (i === v.length - 1 && !laeuft) tools.appendChild(symbol(S_NEU, t('again'), nochmal));
+      if (tools.children.length) d.appendChild(tools);
     }
     return d;
   }
+  function unten() { return main.scrollHeight - main.scrollTop - main.clientHeight < 60; }
+  function pfeil() { $('runter').classList.toggle('da', !(!verlauf().length || unten() || folgt)); }
+  function nachUnten() { folgt = 0; main.scrollTop = main.scrollHeight; pfeil(); }
+
+  /* ---------- Weiches Mitlaufen ---------- */
+  var folgt = 0, tastatur = false;
+  function ruhig() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function ohneBewegung(fn) { tastatur = true; try { fn(); } finally { tastatur = false; } }   // Tastatur: alles sofort
+  function weichRunter() {
+    if (document.hidden || ruhig()) { nachUnten(); return; }
+    if (folgt) return;
+    var letzte = -1;
+    function schritt() {
+      if (!folgt) return;
+      var ziel = main.scrollHeight - main.clientHeight, weg = ziel - main.scrollTop;
+      if (weg < 1 || main.scrollTop === letzte) { folgt = 0; pfeil(); return; }
+      letzte = main.scrollTop;
+      main.scrollTop += Math.max(1, Math.ceil(weg * .2));
+      folgt = requestAnimationFrame(schritt);
+    }
+    folgt = requestAnimationFrame(schritt);
+  }
+  // Wer selbst scrollt, wird nicht mehr mitgezogen
+  ['wheel', 'touchstart', 'pointerdown'].forEach(function (art) { document.getElementById('main').addEventListener(art, function () { if (folgt) { cancelAnimationFrame(folgt); folgt = 0; } }, { passive: true }); });
+
+  /* ---------- Neue Woerter einblenden ---------- */
+  function einfaerben(feld, lauf) {
+    var jetzt = performance.now(), laenge = feld.textContent.length, vorher = lauf.laenge || 0;
+    lauf.spur = (lauf.spur || []).filter(function (x) { return jetzt - x.t < 350; });
+    if (laenge > vorher) lauf.spur.push({ von: vorher, bis: laenge, t: jetzt });
+    lauf.laenge = laenge;
+    if (ruhig() || !lauf.spur.length) return;
+    var gang = document.createTreeWalker(feld, NodeFilter.SHOW_TEXT), knoten = [], stelle = 0, k;
+    while ((k = gang.nextNode())) { knoten.push({ n: k, von: stelle }); stelle += k.length; }
+    for (var i = knoten.length - 1; i >= 0; i--) {
+      var e = knoten[i];
+      for (var j = lauf.spur.length - 1; j >= 0; j--) {
+        var x = lauf.spur[j], a = Math.max(x.von - e.von, 0), b = Math.min(x.bis - e.von, e.n.length);
+        if (b <= a) continue;
+        var teil = e.n.splitText(a);
+        if (b - a < teil.length) teil.splitText(b - a);
+        var sp = document.createElement('span'); sp.className = 'frisch'; sp.style.animationDelay = -(jetzt - x.t) + 'ms';
+        teil.parentNode.replaceChild(sp, teil); sp.appendChild(teil);
+      }
+    }
+  }
+  var gezeigtAb = 0;
   function zeichnen(stumm) {
-    var v = verlauf();
+    var v = verlauf(), war = main.scrollTop, folgte = !!folgt || unten(), still = stumm || tastatur;
+    if (!v.length) gezeigtAb = 0;
     feed.innerHTML = '';
     if (!v.length) {
       gezeigt = 0;
-      var e = document.createElement('div'); e.className = 'empty';
-      e.innerHTML = '<img src="logo.svg" alt=""><h1></h1><p></p>';
+      var e = document.createElement('div'); e.className = 'empty' + (still ? '' : ' auftritt');
+      e.innerHTML = '<img alt=""><h1></h1>'; e.querySelector('img').src = LOGO;
       e.querySelector('h1').textContent = t('hello');
-      e.querySelector('p').textContent = t('sub');
       feed.appendChild(e);
+      main.scrollTop = 0; pfeil();
       return;
     }
-    v.forEach(function (m, i) { var d = nachricht(m, i, v); if (!stumm && i >= gezeigt) d.classList.add('neu'); feed.appendChild(d); });
-    gezeigt = v.length;
-    main.scrollTop = main.scrollHeight;
+    var ab = 0;
+    for (var k = v.length - 1; k >= 0; k--) if (v[k].role === 'assistant' && typeof v[k].ab === 'number') { ab = v[k].ab; break; }
+    v.forEach(function (m, i) {
+      if (ab > 0 && i === ab) { var gr = document.createElement('div'); gr.className = 'grenze' + (ab !== gezeigtAb && gezeigt ? ' neu' : ''); var sp = document.createElement('span'); sp.textContent = t('grenze'); gr.appendChild(sp); feed.appendChild(gr); }
+      var d = nachricht(m, i, v), reihe = i - Math.max(gezeigt, v.length - 6);   // hoechstens die letzten sechs, nacheinander
+      if (!still && i >= gezeigt && reihe >= 0) { d.classList.add('neu'); d.style.setProperty('--d', (reihe * 55) + 'ms'); }
+      feed.appendChild(d);
+    });
+    gezeigt = v.length; gezeigtAb = ab;
+    main.scrollTop = (stumm && !folgte) ? war : main.scrollHeight;
+    pfeil();
   }
 
+  // Welche Nachrichten gehen an Nano? Nur die neuesten, die ins Gedaechtnis passen.
   function kontext(v) {
     var out = [], n = 0;
     for (var i = v.length - 1; i >= 0; i--) {
@@ -422,27 +907,82 @@
       if (m.error || !m.content) continue;
       n += m.content.length;
       if (n > MAX_CHARS && out.length) break;
-      out.unshift({ role: m.role, content: m.content });
+      out.unshift({ role: m.role, content: m.content, nr: i });
     }
+    // nicht mit einer halben Runde beginnen: erste mitgeschickte Nachricht ist eine Frage
+    while (out.length > 1 && out[0].role === 'assistant') out.shift();
+    return out;
+  }
+  function erste(v, auswahl) {   // Index, ab dem Nano mitliest; 0, wenn nichts weggelassen wurde
+    if (!auswahl.length) return 0;
+    var ab = auswahl[0].nr;
+    return v.slice(0, ab).some(function (m) { return !m.error && m.content; }) ? ab : 0;
+  }
+  function fuerServer(auswahl) {
+    var out = auswahl.map(function (m) { return { role: m.role, content: m.content }; });
     if (einst.system.trim()) out.unshift({ role: 'system', content: einst.system.trim() });
     return out;
   }
 
-  function antworten() {
-    var c = chat(); if (!c) return;
-    var nachrichten = kontext(c.messages);
-    var antwort = { role: 'assistant', content: '' };
-    c.messages.push(antwort);
-    laeuft = new AbortController();
-    sendBtn.textContent = t('stop'); sendBtn.classList.add('stop');
-    zeichnen();
-    var feld = feed.lastChild.querySelector('.text');
-    feld.innerHTML = '<span class="denkt" aria-label="…"><i></i><i></i><i></i></span>';
+  var PFEIL = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4"/></svg>';
+  var QUADRAT = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="2" fill="currentColor"/></svg>';
+  function knopfStand() {
+    if (!sendBtn.querySelector('.b-pfeil')) sendBtn.innerHTML = '<span class="b-pfeil">' + PFEIL + '</span><span class="b-stop">' + QUADRAT + '</span>';
+    sendBtn.setAttribute('aria-label', laeuft ? t('stop') : t('send')); sendBtn.title = laeuft ? t('stop') : t('send');
+    sendBtn.classList.toggle('stop', !!laeuft);
+    sendBtn.disabled = !laeuft && !input.value.trim();
+  }
+
+  // Beendet eine Antwort genau einmal, egal ob sie fertig ist, gestoppt wird oder fehlschlaegt
+  function abschliessen(lauf, fehler) {
+    if (laeuft !== lauf) return;
+    laeuft = null;
+    var a = lauf.antwort, c = lauf.chat;
+    a.content = a.abgeschnitten ? a.content.replace(/^\s+/, '') : a.content.trim();
+    if (fehler) { if (a.content) a.teil = true; else a.error = fehler; }
+    if (!a.content && !a.error) c.messages.splice(c.messages.indexOf(a), 1);
+    $('ansage').textContent = a.error ? fehlerText(a) : a.content ? t('said') + ': ' + a.content : '';
+    c.updated = Date.now(); merken();
+    knopfStand();
+    if (c.id === aktiv) { gezeigt = c.messages.length; zeichnen(true); var neueste = feed.querySelector('.msg.letzte'); if (neueste) neueste.classList.add('eben'); }
+    liste();
+  }
+  function stoppen() { if (!laeuft) return; var l = laeuft; l.ctrl.abort(); abschliessen(l); }
+
+  function zeigeLive(lauf) {
+    var feld = feed.querySelector('[data-live]');
+    if (!feld || lauf.chat.id !== aktiv) return;
+    var folgen = !!folgt || unten();
+    if (lauf.laenge === undefined) lauf.laenge = lauf.vorlauf || 0;
+    formatieren(feld, lauf.antwort.content); einfaerben(feld, lauf); feld.classList.add('cursor');
+    if (folgen) weichRunter();
+    pfeil();
+  }
+
+  function anfrage(lauf, nachrichten) {
     var body = { model: MODEL, messages: nachrichten, stream: true, temperature: einst.temperature, top_p: 0.95,
                  repeat_penalty: einst.repeat_penalty, max_tokens: einst.max_tokens };
-    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: laeuft.signal })
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: lauf.ctrl.signal })
       .then(function (r) {
-        if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+        if (r.status === 503 && (lauf.versuche = (lauf.versuche || 0) + 1) <= 90) {   // Nano laedt noch: warten, dann erneut
+          var feld = lauf.chat.id === aktiv && feed.querySelector('[data-live]');
+          if (feld && !feld.querySelector('.warten')) { var w = document.createElement('span'); w.className = 'warten'; w.textContent = t('loading'); feld.appendChild(w); $('ansage').textContent = t('loading'); }
+          return new Promise(function (weiter, ab) {
+            var uhr = setTimeout(weiter, 2000);
+            lauf.ctrl.signal.addEventListener('abort', function () { clearTimeout(uhr); ab(new DOMException('gestoppt', 'AbortError')); }, { once: true });
+          }).then(function () { return anfrage(lauf, nachrichten); });
+        }
+        if (!r.ok) return r.text().then(function (txt) {
+          if (r.status === 400 && /context/i.test(txt)) {
+            // Verlauf zu lang: nur noch mit der letzten Nachricht versuchen; ist die allein zu lang, ehrlich melden
+            // beim Weiterschreiben braucht Nano die Frage und die angefangene Antwort
+            var behalten = lauf.fortsetzung ? 2 : 1;
+            var kurz = nachrichten.filter(function (m, i) { return m.role === 'system' || i >= nachrichten.length - behalten; });
+            if (kurz.length < nachrichten.length) { if (lauf.ohneVerlauf) lauf.ohneVerlauf(); return anfrage(lauf, kurz); }
+            var e = new Error('lang'); e.art = 'lang'; throw e;
+          }
+          throw new Error('HTTP ' + r.status);
+        });
         var leser = r.body.getReader(), dec = new TextDecoder(), rest = '';
         function weiter() {
           return leser.read().then(function (x) {
@@ -454,27 +994,91 @@
               if (z.indexOf('data:') !== 0) return;
               var daten = z.slice(5).trim();
               if (daten === '[DONE]') return;
-              try {
-                var j = JSON.parse(daten);
-                var stueck = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-                if (stueck) { antwort.content += stueck; feld.textContent = antwort.content; feld.classList.add('cursor'); main.scrollTop = main.scrollHeight; }
-              } catch (e) {}
+              var j; try { j = JSON.parse(daten); } catch (e) { return; }
+              if (j.error) throw new Error('stream');
+              var wahl = j.choices && j.choices[0];
+              if (wahl && wahl.finish_reason === 'length') lauf.antwort.abgeschnitten = true;
+              var stueck = wahl && wahl.delta && wahl.delta.content;
+              if (stueck) { lauf.antwort.content += stueck; zeigeLive(lauf); }
             });
             return weiter();
           });
         }
         return weiter();
-      })
-      .catch(function (e) { if (e.name !== 'AbortError' && !antwort.content) antwort.error = true; })
-      .then(function () {
-        laeuft = null;
-        antwort.content = antwort.content.trim();
-        if (!antwort.content && !antwort.error) c.messages.pop();
-        c.updated = Date.now(); merken();
-        sendBtn.textContent = t('send'); sendBtn.classList.remove('stop');
-        if (c.id === aktiv) zeichnen();
-        liste(); input.focus();
       });
+  }
+
+  function starten(c, antwort, auswahl, fortsetzung) {
+    var lauf = { ctrl: new AbortController(), chat: c, antwort: antwort, fortsetzung: fortsetzung };
+    antwort.ab = erste(c.messages, auswahl);
+    delete antwort.abgeschnitten; delete antwort.teil;
+    lauf.ohneVerlauf = function () {   // Server meldet "zu lang": ehrlich festhalten, dass nur die letzte Runde mitging
+      var letzte = auswahl.slice(fortsetzung ? -2 : -1);
+      antwort.ab = erste(c.messages, letzte); if (c.id === aktiv) { zeichnen(true); }
+    };
+    laeuft = lauf;
+    bearbeitung = null;
+    knopfStand(); zeichnen(); nachUnten();
+    var vorher = antwort.content.length;
+    var feldNeu = feed.querySelector('[data-live]'); lauf.vorlauf = feldNeu && antwort.content ? feldNeu.textContent.length : 0;
+    anfrage(lauf, fuerServer(auswahl))
+      .then(function () { abschliessen(lauf, lauf.antwort.content.length > vorher || fortsetzung ? null : 'server'); })
+      .catch(function (e) { if (e.name !== 'AbortError') abschliessen(lauf, e.art || 'server'); });
+  }
+  function antworten() {
+    var c = chat(); if (!c) return;
+    var auswahl = kontext(c.messages);
+    var antwort = { role: 'assistant', content: '' };
+    c.updated = Date.now(); merken();          // die Frage ist gespeichert, bevor die Antwort kommt
+    c.messages.push(antwort);
+    starten(c, antwort, auswahl, false);
+  }
+  // Abgeschnittene Antwort fortsetzen: die angefangene Antwort geht als letzte Nachricht mit, der neue Text wird angehaengt
+  function weiterschreiben() {
+    var c = chat(); if (laeuft || !c) return;
+    var antwort = c.messages[c.messages.length - 1];
+    if (!antwort || antwort.role !== 'assistant' || !antwort.content) return;
+    var auswahl = kontext(c.messages);
+    if (auswahl.length && auswahl[0].role === 'assistant') {
+      var f = auswahl[0].nr - 1;
+      if (f >= 0 && c.messages[f].role === 'user') auswahl.unshift({ role: 'user', content: c.messages[f].content, nr: f });
+    }
+    starten(c, antwort, auswahl, true);
+  }
+
+  /* ---------- Eigene Frage bearbeiten ---------- */
+  var bearbeitung = null;   // { nachricht, text }
+  function bearbeiten(m) {
+    if (laeuft) return;
+    bearbeitung = { nachricht: m, text: m.content, frisch: true }; zeichnen(true);
+    var f = feed.querySelector('.bearbeiten textarea');
+    if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); f.scrollIntoView({ block: 'nearest' }); }
+  }
+  function bearbeitenAbbrechen() { bearbeitung = null; zeichnen(true); fokus(); }
+  function bearbeitenSenden() {
+    var c = chat(), b = bearbeitung; if (!c || !b || laeuft) return;
+    var text = b.text.trim(), i = c.messages.indexOf(b.nachricht);
+    if (!text || i < 0) return;
+    c.messages.splice(i);                       // alles ab dieser Frage wird ersetzt
+    if (i === 0 && c.title === b.nachricht.content.replace(/\s+/g, ' ').slice(0, 48)) c.title = text.replace(/\s+/g, ' ').slice(0, 48);
+    c.messages.push({ role: 'user', content: text });
+    bearbeitung = null; gezeigt = i;
+    kopf(); liste(); antworten();
+  }
+  function editor(m, v) {
+    var box = document.createElement('div'); box.className = 'bearbeiten' + (bearbeitung.frisch && !tastatur ? ' auf' : ''); bearbeitung.frisch = false;
+    var f = document.createElement('textarea'); f.value = bearbeitung.text; f.rows = Math.min(8, bearbeitung.text.split('\n').length + 1); f.setAttribute('aria-label', t('edit'));
+    var reihe = document.createElement('div'); reihe.className = 'reihe';
+    var hinweis = document.createElement('small'); hinweis.textContent = v.indexOf(m) < v.length - 2 ? t('editNote') : '';
+    var nein = knopf(t('cancel'), bearbeitenAbbrechen), los = knopf(t('send'), bearbeitenSenden); los.className = 'los'; los.disabled = !f.value.trim();
+    f.addEventListener('input', function () { bearbeitung.text = f.value; los.disabled = !f.value.trim(); });
+    f.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); bearbeitenAbbrechen(); }
+      else if (e.key === 'Enter' && !e.isComposing && (einst.enter ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); bearbeitenSenden(); }
+    });
+    reihe.appendChild(hinweis); reihe.appendChild(nein); reihe.appendChild(los);
+    box.appendChild(f); box.appendChild(reihe);
+    return box;
   }
 
   function senden(text) {
@@ -486,7 +1090,7 @@
       chats.push(c); aktiv = c.id; gezeigt = 0;
     }
     c.messages.push({ role: 'user', content: text });
-    input.value = ''; groesse();
+    input.value = ''; groesse(); toastZu();
     kopf(); liste();
     antworten();
   }
@@ -500,6 +1104,23 @@
     input.style.height = Math.min(input.scrollHeight, 200) + 'px';
     input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
   }
+
+  /* ---------- Modellauswahl (bisher gibt es nur Nano; die anderen sind angekuendigt) ---------- */
+  var mKnopf = $('modellKnopf'), mMenu = $('modellMenu');
+  function modellMenu(auf, zurueck) {
+    mKnopf.setAttribute('aria-expanded', auf ? 'true' : 'false');
+    if (auf) { einblenden(mMenu); $('mNano').focus({ preventScroll: true }); } else { verbergen(mMenu, zurueck === 'sofort'); if (zurueck) mKnopf.focus(); }
+  }
+  function menuOffen() { return mKnopf.getAttribute('aria-expanded') === 'true'; }
+  mKnopf.addEventListener('click', function () { modellMenu(!menuOffen()); });
+  $('mNano').addEventListener('click', function () { modellMenu(false, true); });
+  mMenu.addEventListener('keydown', function (e) {
+    var alle = Array.prototype.slice.call(mMenu.querySelectorAll('button')), i = alle.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); alle[(i + (e.key === 'ArrowDown' ? 1 : alle.length - 1)) % alle.length].focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); modellMenu(false, 'sofort'); }
+    else if (e.key === 'Tab') modellMenu(false);
+  });
+  document.addEventListener('click', function (e) { if (menuOffen() && !$('modell').contains(e.target)) modellMenu(false); });
 
   /* ---------- Einstellungen ---------- */
   function sprachknoepfe() {
@@ -516,50 +1137,118 @@
     $('laenge').value = einst.max_tokens; $('oLaenge').textContent = zahl(einst.max_tokens, 0) + ' ' + t('tokens');
     $('wdh').value = einst.repeat_penalty; $('oWdh').textContent = zahl(einst.repeat_penalty, 2);
     $('enter').checked = einst.enter; $('speichern').checked = einst.speichern;
+    $('hEnter').textContent = t(einst.enter ? 'enterHint' : 'enterOff');
+    ['temp', 'laenge', 'wdh'].forEach(function (id) { var e = $(id); e.style.setProperty('--p', (100 * (e.value - e.min) / (e.max - e.min)) + '%'); });
   }
   function sichern() { schreiben('oskaron-einst', einst); kopf(); }
   var zuletzt = null;
-  function panel(auf) {
-    $('panel').hidden = !auf; $('schleier').hidden = !auf;
-    if (auf) { zuletzt = document.activeElement; werte(); $('schliessen').focus(); }
-    else if (zuletzt) zuletzt.focus();
+  function blatt(n) {
+    [1, 2].forEach(function (i) { var an = i === n; $('e' + i).hidden = !an; $('r' + i).setAttribute('aria-selected', an ? 'true' : 'false'); $('r' + i).tabIndex = an ? 0 : -1; });
+    $('reiter').classList.toggle('zwei', n === 2);
   }
+  function wechsel(n, e) {
+    var war = $('e1').hidden ? 2 : 1;
+    [1, 2].forEach(function (i) { $('e' + i).classList.remove('von-links', 'von-rechts'); });
+    blatt(n);
+    if (n !== war && !(e && e.detail === 0)) $('e' + n).classList.add(n === 2 ? 'von-rechts' : 'von-links');
+  }
+  $('r1').addEventListener('click', function (e) { wechsel(1, e); });
+  $('r2').addEventListener('click', function (e) { wechsel(2, e); });
+  $('reiter').addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault(); var n = $('e1').hidden ? 1 : 2; blatt(n); $('r' + n).focus();
+  });
+  var panelAuf = false;
+  function panel(auf, sofort) {
+    panelAuf = auf;
+    [$('panel'), $('schleier')].forEach(function (el) { if (auf) einblenden(el); else verbergen(el, sofort); });
+    $('side').inert = auf; document.querySelector('.haupt').inert = auf;
+    sicherZurueck();
+    if (auf) { zuletzt = document.activeElement; toastZu(); $('e1').classList.remove('von-links'); $('e2').classList.remove('von-rechts'); blatt(1); werte(); $('schliessen').focus(); }
+    else if (zuletzt && zuletzt.focus) zuletzt.focus();
+  }
+  // Kuerzel als kleine Tasten: "Strg+K suchen" wird zu [Strg+K] suchen
+  function kuerzel() {
+    var box = $('hKuerzel'), text = t('keys'), dp = text.indexOf(':');
+    box.innerHTML = '';
+    text.slice(dp + 1).split('·').forEach(function (teil) {
+      teil = teil.trim(); if (!teil) return;
+      var leer = teil.indexOf(' '), z = document.createElement('span'), k = document.createElement('kbd');
+      k.textContent = teil.slice(0, leer); z.appendChild(k); z.appendChild(document.createTextNode(teil.slice(leer + 1)));
+      box.appendChild(z);
+    });
+    box.setAttribute('aria-label', text);
+  }
+  var sicherUhr = null;
+  function sicherZurueck() { clearTimeout(sicherUhr); var b = $('allesWeg'); b.classList.remove('sicher'); $('tAlles').textContent = t('delAll'); }
   $('system').addEventListener('input', function () { einst.system = this.value; sichern(); });
   $('temp').addEventListener('input', function () { einst.temperature = +this.value; werte(); sichern(); });
   $('laenge').addEventListener('input', function () { einst.max_tokens = +this.value; werte(); sichern(); });
   $('wdh').addEventListener('input', function () { einst.repeat_penalty = +this.value; werte(); sichern(); });
-  $('enter').addEventListener('change', function () { einst.enter = this.checked; sichern(); });
+  $('enter').addEventListener('change', function () { einst.enter = this.checked; werte(); sichern(); });
   $('speichern').addEventListener('change', function () {
     einst.speichern = this.checked; sichern();
     if (einst.speichern) merken(); else { try { localStorage.removeItem('oskaron-chats'); } catch (e) {} }
   });
   $('standard').addEventListener('click', function () { var s = einst.speichern; einst = Object.assign({}, STANDARD, { speichern: s }); sichern(); werte(); });
   $('allesWeg').addEventListener('click', function () {
-    if (!confirm(t('confirmAll'))) return;
-    if (laeuft) laeuft.abort();
-    chats = []; aktiv = null; gezeigt = 0; merken(); liste(); kopf(); zeichnen();
+    if (!this.classList.contains('sicher')) {      // erster Klick fragt nach, zweiter loescht
+      this.classList.add('sicher'); $('tAlles').textContent = t('sure'); sicherUhr = setTimeout(sicherZurueck, 4000); return;
+    }
+    stoppen(); chats = []; aktiv = null; gezeigt = 0; toastZu(); merken(); sicherZurueck(); liste(); kopf(); zeichnen();
   });
   $('oeffneEinst').addEventListener('click', function () { panel(true); });
-  $('sysmarke').addEventListener('click', function () { panel(true); setTimeout(function () { $('system').focus(); }, 50); });
-  $('fertig').addEventListener('click', function () { panel(false); });
-  $('schliessen').addEventListener('click', function () { panel(false); });
+  $('sysmarke').addEventListener('click', function () { panel(true); blatt(2); setTimeout(function () { $('system').focus(); }, 50); });
+  $('schliessen').addEventListener('click', function (e) { panel(false, e.detail === 0); });
   $('schleier').addEventListener('click', function () { panel(false); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('panel').hidden) panel(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (menuOffen()) { modellMenu(false, 'sofort'); return; }
+    if (panelAuf) panel(false, true); else if (handy() && !document.body.classList.contains('zu')) seite(false); else stoppen();
+  });
 
   /* ---------- Bedienung ---------- */
-  form.addEventListener('submit', function (e) { e.preventDefault(); if (laeuft) laeuft.abort(); else senden(input.value); });
+  form.addEventListener('submit', function (e) { e.preventDefault(); if (laeuft) stoppen(); else senden(input.value); });
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.isComposing && (einst.enter ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === 'Enter' && !e.isComposing && (einst.enter ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); if (!laeuft) form.requestSubmit(); }
   });
-  input.addEventListener('input', groesse);
+  input.addEventListener('input', function () { groesse(); knopfStand(); });
+  main.addEventListener('scroll', pfeil, { passive: true });
+  window.addEventListener('resize', pfeil);
+  $('runter').addEventListener('click', function (e) { if (e.detail === 0) nachUnten(); else { weichRunter(); pfeil(); } });
+  $('neuKopf').addEventListener('click', neuerChat);
+  $('suche').addEventListener('input', liste);
+  $('suche').addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && this.value) { e.preventDefault(); e.stopPropagation(); this.value = ''; liste(); }
+    else if (e.key === 'Enter') { var erster = $('liste').querySelector('.chat .auf'); if (erster) erster.click(); }
+  });
+  // Tastenkuerzel (bewusst ohne Animation)
+  document.addEventListener('keydown', function (e) {
+    var mod = e.ctrlKey || e.metaKey;
+    if (panelAuf) return;
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); ohneBewegung(neuerChat); }
+    else if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!chats.length) return; seite(true); $('suche').focus(); $('suche').select(); }
+    else if (e.key === 'ArrowUp' && !mod && !e.shiftKey && document.activeElement === input && !input.value && !laeuft) {
+      var fragen = verlauf().filter(function (m) { return m.role === 'user'; });
+      if (fragen.length) { e.preventDefault(); ohneBewegung(function () { bearbeiten(fragen[fragen.length - 1]); }); }
+    }
+  });
+  $('rueck').addEventListener('click', function () {
+    if (!geloescht) return;
+    var g = geloescht; toastZu(); chats.push(g.chat); merken(); g.chat.frisch = true;   // Zeile gleitet wieder herein
+    if (g.offen) zeigen(g.chat.id); else liste();
+  });
+  window.matchMedia('(max-width: 760px)').addEventListener('change', function (e) { document.body.classList.toggle('zu', e.matches || !lesen('oskaron-seite', true)); });
   $('neu').addEventListener('click', neuerChat);
   $('aufklappen').addEventListener('click', function () { seite(document.body.classList.contains('zu')); });
   $('zuklappen').addEventListener('click', function () { seite(false); });
   $('handySchleier').addEventListener('click', function () { seite(false); });
 
-  seite(!handy() && lesen('oskaron-seite', true));
+  document.body.classList.toggle('zu', handy() || !lesen('oskaron-seite', true));
   texte();
-  input.focus();
+  var anfang = feed.querySelector('.empty'); if (anfang) anfang.classList.add('auftritt');
+  setTimeout(function () { document.body.classList.remove('start'); }, 500);
+  fokus();
 })();
 </script>
 </body>
