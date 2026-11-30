@@ -1,0 +1,44 @@
+# Oskaron
+
+Run Oskaron Nano on your own computer, with the Oskaron chat page. One command installs everything
+into your user folder and opens the chat in your browser. Everything runs locally; your chats stay on
+your computer.
+
+## Install
+
+macOS:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Oskaron/oskaron-app/main/install.sh | sh
+```
+
+Windows (Command Prompt or PowerShell):
+
+```
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Oskaron/oskaron-app/main/install.ps1 | iex"
+```
+
+After that, start it any time with `oskaron` (on Windows in a new window). Stop it with Ctrl+C.
+
+## What the installer does
+
+1. Downloads [llama.cpp](https://github.com/ggml-org/llama.cpp) (official release, fixed version) into
+   `~/.oskaron` (Windows: `%LOCALAPPDATA%\Oskaron`). Nothing is installed system-wide, no administrator rights.
+2. Downloads the Oskaron chat page (`index.html`, `logo.svg`) from this repository.
+3. Creates the command `oskaron`. It starts `llama-server` with
+   [Oskaron Nano 1.2](https://huggingface.co/Oskaron/Oskaron-Nano-1.2-GGUF) and opens `http://127.0.0.1:8080`.
+   The model (0.6 GB) is downloaded from Hugging Face on the first start.
+
+The server listens only on your own computer (127.0.0.1). It also offers an OpenAI-compatible API at
+`http://127.0.0.1:8080/v1`.
+
+## Remove
+
+- macOS: `rm -rf ~/.oskaron ~/.local/bin/oskaron`
+- Windows: delete `%LOCALAPPDATA%\Oskaron` and remove it from your user `Path`.
+
+The downloaded model stays in the local download cache.
+
+## License
+
+Apache License 2.0. llama.cpp is MIT licensed. Oskaron Nano is released under the Apache License 2.0.

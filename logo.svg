@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+  <title>Azurblaues Faltband</title>
+  <defs>
+    <linearGradient id="Azurverlauf-1" gradientUnits="userSpaceOnUse" x1="727" y1="274" x2="778" y2="447"><stop offset="0" stop-color="#0064C3"/><stop offset="1" stop-color="#0082E2"/></linearGradient>
+    <linearGradient id="Azurverlauf-2" gradientUnits="userSpaceOnUse" x1="850" y1="619" x2="940" y2="791"><stop offset="0" stop-color="#0064C3"/><stop offset="1" stop-color="#0082E2"/></linearGradient>
+    <linearGradient id="Azurverlauf-3" gradientUnits="userSpaceOnUse" x1="578" y1="946" x2="361" y2="809"><stop offset="0" stop-color="#0064C3"/><stop offset="1" stop-color="#0082E2"/></linearGradient>
+    <linearGradient id="Azurverlauf-4" gradientUnits="userSpaceOnUse" x1="459" y1="556" x2="302" y2="435"><stop offset="0" stop-color="#0064C3"/><stop offset="1" stop-color="#0082E2"/></linearGradient>
+  </defs>
+  <path id="Band-oben" fill="#0093F5" d="M 396.875 364 C 419.25 338 436 308 450 274 C 485 189 554 139 627 139 C 708 139 772 195 810 290 C 823.5 319.5 842 347.5 865.5 372.25 L 663 399 C 643 378 610 377 589 401 C 547 463 489 519 435 565 C 430 569 424 573 420 578 Z"/>
+  <path id="Band-rechts" fill="#0093F5" d="M 865.5 372.25 C 889 397 917.5 418.5 951 435 C 1034 472 1082 541 1082 621 C 1082 699 1035 771 942 815 C 912.5 829 885 852 861.375 879.125 L 832 654 C 853 631 856 600 830 574 C 773 530 721 478 677 416 C 673 411 669 406 663 399 Z"/>
+  <path id="Band-unten" fill="#0093F5" d="M 861.375 879.125 C 837.75 906.25 818 937.5 804 968 C 767 1060 703 1100 627 1100 C 546 1100 480 1044 442 947 C 426 912.5 403.5 883.5 378.375 860.125 L 623.625 851.5 C 638.5 852.25 653 846.5 663 834 C 707 771 757 720 818 668 C 822 664 827 659 832 654 Z"/>
+  <path id="Band-links" fill="#0093F5" d="M 378.375 860.125 C 353.25 836.75 325.5 819 299 807 C 214 772 172 696 172 621 C 172 538 223 469 310 430 C 346.5 412 374.5 390 396.875 364 L 420 578 C 400 598 396 636 422 659 C 483 711 537 770 582 830 C 593.5 843.5 608.75 850.75 623.625 851.5 Z"/>
+  <path id="Faltung-oben-rechts" fill="url(#Azurverlauf-1)" d="M 810 290 C 837 349 884 402 951 435 C 851 449 759 467 677 416 C 673 411 669 406 663 399 C 643 378 610 377 589 401 C 663 290 735 239 810 290 Z"/>
+  <path id="Faltung-unten-rechts" fill="url(#Azurverlauf-2)" d="M 942 815 C 883 843 832 907 804 968 C 781 857 769 750 818 668 C 822 664 827 659 832 654 C 853 631 856 600 830 574 C 926 640 990 709 942 815 Z"/>
+  <path id="Faltung-unten-links" fill="url(#Azurverlauf-3)" d="M 442 947 C 410 878 352 831 299 807 C 409 783 498 779 582 830 C 605 857 643 859 663 834 C 602 931 539 994 442 947 Z"/>
+  <path id="Faltung-oben-links" fill="url(#Azurverlauf-4)" d="M 310 430 C 383 394 422 342 450 274 C 477 383 480 500 435 565 C 430 569 424 573 420 578 C 400 598 396 636 422 659 C 327 589 266 523 310 430 Z"/>
+</svg>

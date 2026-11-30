@@ -1,0 +1,566 @@
+<!doctype html>
+<!--
+  Oskaron chat: eigene Oberflaeche fuer Oskaron Nano, laeuft lokal.
+  Wird von llama-server ausgeliefert (llama-server --path ui) und spricht mit dessen
+  OpenAI-kompatibler Schnittstelle unter /v1/chat/completions (gleicher Rechner, kein Internet).
+  Chats und Einstellungen liegen nur im Browser (localStorage) auf diesem Rechner.
+  Zum Testen mit einer anderen Schnittstelle: index.html?api=http://localhost:11434&model=<name>
+  Keine externen Schriften, Skripte oder Tracker. Lizenz: Apache 2.0.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oskaron</title>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0c; --text: #f5f5f7; --muted: #98989d; --faint: #6e6e73; --line: #232326; --soft: #141416; --raise: #18181b;
+    --accent: #2997ff; --bad: #ff6961;
+    --e: cubic-bezier(.2, .8, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.55; overflow: hidden;
+         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+         -webkit-font-smoothing: antialiased; display: flex; }
+  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* Seitenleiste mit Chatverlauf */
+  aside { width: 272px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--bg);
+          transition: margin-left .3s var(--e), transform .3s var(--e); z-index: 30; }
+  body.zu aside { margin-left: -272px; }
+  .side-top { display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 14px 0 18px; flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.05rem; letter-spacing: -0.01em; }
+  .brand img { width: 26px; height: 26px; }
+  .gap { flex: 1; }
+  .neu { margin: 4px 14px 12px; display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border-radius: 12px;
+         border: 1px solid var(--line); background: var(--soft); cursor: pointer; font-size: .9rem; transition: border-color .15s, transform .12s; }
+  .neu:hover { border-color: var(--muted); }
+  .neu:active { transform: scale(.97); }
+  .liste { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+  .gruppe { font-size: .72rem; color: var(--faint); padding: 14px 10px 6px; }
+  .chat { position: relative; display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px;
+          padding: 9px 36px 9px 10px; font-size: .88rem; color: var(--muted); cursor: pointer; transition: background-color .15s, color .15s; }
+  .chat span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat:hover { background: var(--soft); color: var(--text); }
+  .chat.an { background: var(--line); color: var(--text); }
+  .chat .weg { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border-radius: 8px; border: 0;
+               background: none; color: var(--faint); cursor: pointer; opacity: 0; display: grid; place-items: center; transition: opacity .15s, color .15s, background-color .15s; }
+  .chat:hover .weg, .chat.an .weg, .chat .weg:focus-visible { opacity: 1; }
+  .chat .weg:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .chat.rein { animation: rein .35s var(--e) both; }
+  .leer { color: var(--faint); font-size: .85rem; padding: 12px 10px; }
+  .side-bottom { border-top: 1px solid var(--line); padding: 10px 8px; flex: none; }
+  .zeile { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 10px; padding: 9px 10px;
+           font-size: .88rem; color: var(--muted); cursor: pointer; transition: background-color .15s, color .15s; }
+  .zeile:hover { background: var(--soft); color: var(--text); }
+
+  .icon { background: none; border: 1px solid transparent; border-radius: 10px; width: 36px; height: 36px; display: grid; place-items: center;
+          color: var(--muted); cursor: pointer; transition: color .15s, background-color .15s, transform .12s; flex: none; }
+  .icon:hover { color: var(--text); background: var(--soft); }
+  .icon:active { transform: scale(.94); }
+
+  /* Hauptbereich */
+  .haupt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header { position: relative; z-index: 20; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+  .titel { font-size: .92rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .titel b { color: var(--text); font-weight: 600; }
+  .sysmarke { font-size: .72rem; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; padding: 2px 9px; white-space: nowrap; cursor: pointer; background: none; }
+
+  main { flex: 1; overflow-y: auto; }
+  .feed { max-width: 760px; margin: 0 auto; padding: 32px 20px 24px; }
+  .empty { text-align: center; padding: 14vh 0 0; }
+  .empty img { width: 64px; height: 64px; }
+  .empty h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; margin: 18px 0 6px; }
+  .empty p { color: var(--muted); margin: 0 auto; max-width: 520px; }
+
+  .msg { margin: 0 0 22px; }
+  .msg .who { font-size: .78rem; color: var(--faint); margin-bottom: 4px; }
+  .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { text-align: right; }
+  .msg.user .text { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: inline-block; max-width: 100%; text-align: left; }
+  .msg.error .text { color: var(--bad); }
+  .cursor::after { content: ""; display: inline-block; width: 8px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .tools { margin-top: 6px; display: flex; gap: 6px; }
+  .tools button { background: none; border: 0; padding: 2px 6px; font-size: .8rem; color: var(--faint); cursor: pointer; border-radius: 6px; transition: color .15s, background-color .15s, transform .12s; }
+  .tools button:hover { color: var(--text); background: var(--soft); }
+  .tools button:active { transform: scale(.95); }
+
+  footer { flex: none; border-top: 1px solid var(--line); padding: 14px 20px 16px; }
+  form { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+  #input { flex: 1; resize: none; min-height: 48px; max-height: 200px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--soft);
+           outline: none; line-height: 1.45; overflow-y: hidden; transition: border-color .2s, box-shadow .2s; }
+  #input:focus { border-color: var(--muted); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+  .send { flex: none; height: 48px; padding: 0 20px; border-radius: 999px; border: 0; background: var(--text); color: var(--bg); font-weight: 500; cursor: pointer;
+          transition: transform .12s ease-out, opacity .2s, background-color .2s; }
+  .send:hover { transform: translateY(-1px); }
+  .send:active { transform: scale(.96); }
+  .send.stop { background: none; color: var(--text); border: 1px solid var(--muted); animation: glimmen 1.4s ease-out infinite; }
+  .note { max-width: 760px; margin: 8px auto 0; font-size: .75rem; color: var(--faint); text-align: center; }
+
+  /* Einstellungen */
+  .schleier { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: einblenden .2s ease-out; }
+  .panel { position: fixed; z-index: 50; top: 50%; left: 50%; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto;
+           transform: translate(-50%, -50%); background: var(--raise); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.5);
+           animation: panel-auf .28s var(--e); }
+  .panel-kopf { display: flex; align-items: center; padding: 18px 18px 6px 24px; }
+  .panel-kopf h2 { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
+  .feld { padding: 14px 24px; border-bottom: 1px solid var(--line); }
+  .feld label, .feld .label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: .9rem; font-weight: 500; margin-bottom: 4px; }
+  .feld label output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .feld small { display: block; color: var(--faint); font-size: .78rem; line-height: 1.45; margin-top: 6px; }
+  .feld textarea { width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); outline: none; font-size: .9rem; line-height: 1.45; }
+  .feld textarea:focus { border-color: var(--muted); }
+  .sprachen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .sprachen button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; font-size: .82rem; color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, background-color .15s; }
+  .sprachen button:hover { color: var(--text); }
+  .sprachen button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
+  .schalter { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .schalter input { appearance: none; width: 40px; height: 24px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; flex: none; transition: background-color .2s; margin: 0; }
+  .schalter input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); transition: transform .2s var(--e); }
+  .schalter input:checked { background: var(--accent); }
+  .schalter input:checked::after { transform: translateX(16px); }
+  .knoepfe { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 24px 22px; }
+  .knopf { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px; font-size: .85rem; color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, transform .12s; }
+  .knopf:hover { color: var(--text); border-color: var(--muted); }
+  .knopf:active { transform: scale(.96); }
+  .knopf.gefahr:hover { color: var(--bad); border-color: var(--bad); }
+  .knopf.haupt-k { background: var(--text); color: var(--bg); border-color: var(--text); margin-left: auto; }
+
+  /* Bewegung: kurz, weich, nie im Weg */
+  @keyframes rein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes rein-rechts { from { opacity: 0; transform: translate(10px, 4px); } to { opacity: 1; transform: none; } }
+  @keyframes auftauchen { from { opacity: 0; transform: scale(.86) rotate(-8deg); } to { opacity: 1; transform: none; } }
+  @keyframes schweben { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+  @keyframes punkt { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+  @keyframes glimmen { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); } to { box-shadow: 0 0 0 8px transparent; } }
+  @keyframes einblenden { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes panel-auf { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%); } }
+  .haupt > header { animation: rein .5s var(--e) both; }
+  footer { animation: rein .6s .08s var(--e) both; }
+  .empty img { animation: auftauchen .7s .1s var(--e) both, schweben 5s 1s ease-in-out infinite; }
+  .empty h1 { animation: rein .6s .22s var(--e) both; }
+  .empty p { animation: rein .6s .32s var(--e) both; }
+  .msg.neu.bot, .msg.neu.error { animation: rein .4s var(--e) both; }
+  .msg.neu.user { animation: rein-rechts .35s var(--e) both; }
+  .tools { animation: rein .3s .05s var(--e) both; }
+  .denkt { display: inline-flex; gap: 5px; padding: 6px 0; }
+  .denkt i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: punkt 1.2s ease-in-out infinite; }
+  .denkt i:nth-child(2) { animation-delay: .15s; } .denkt i:nth-child(3) { animation-delay: .3s; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* Handy: Seitenleiste schiebt sich ueber den Chat */
+  .handy-schleier { display: none; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.5); animation: einblenden .2s ease-out; }
+  @media (max-width: 760px) {
+    aside { position: fixed; inset: 0 auto 0 0; box-shadow: 12px 0 40px rgba(0,0,0,.5); }
+    body.zu aside { margin-left: 0; transform: translateX(-100%); box-shadow: none; }
+    body:not(.zu) .handy-schleier { display: block; }
+    footer { padding: 12px 14px 14px; }
+    .feed { padding: 24px 16px; }
+  }
+</style>
+</head>
+<body>
+<aside id="side">
+  <div class="side-top">
+    <div class="brand"><img src="logo.svg" alt="">Oskaron</div>
+    <span class="gap"></span>
+    <button class="icon" id="zuklappen" type="button"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg></button>
+  </div>
+  <button class="neu" id="neu" type="button"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="neuText"></span></button>
+  <nav class="liste" id="liste"></nav>
+  <div class="side-bottom">
+    <button class="zeile" id="oeffneEinst" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h2M7 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10.5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span id="einstText"></span></button>
+  </div>
+</aside>
+<div class="handy-schleier" id="handySchleier"></div>
+
+<div class="haupt">
+  <header>
+    <button class="icon" id="aufklappen" type="button"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    <div class="titel" id="titel"></div>
+    <span class="gap"></span>
+    <button class="sysmarke" id="sysmarke" type="button" hidden></button>
+  </header>
+  <main id="main"><div class="feed" id="feed"></div></main>
+  <footer>
+    <form id="form">
+      <textarea id="input" rows="1" autocomplete="off"></textarea>
+      <button class="send" id="send" type="submit"></button>
+    </form>
+    <p class="note" id="note"></p>
+  </footer>
+</div>
+
+<div class="schleier" id="schleier" hidden></div>
+<section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="einstTitel" hidden>
+  <div class="panel-kopf"><h2 id="einstTitel"></h2><span class="gap"></span>
+    <button class="icon" id="schliessen" type="button"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+  <div class="feld"><span class="label" id="lSprache"></span><div class="sprachen" id="sprachen"></div></div>
+  <div class="feld"><label for="system" id="lSystem"></label><textarea id="system"></textarea><small id="hSystem"></small></div>
+  <div class="feld"><label for="temp"><span id="lTemp"></span><output id="oTemp"></output></label><input type="range" id="temp" min="0" max="1.5" step="0.05"><small id="hTemp"></small></div>
+  <div class="feld"><label for="laenge"><span id="lLaenge"></span><output id="oLaenge"></output></label><input type="range" id="laenge" min="100" max="1500" step="50"><small id="hLaenge"></small></div>
+  <div class="feld"><label for="wdh"><span id="lWdh"></span><output id="oWdh"></output></label><input type="range" id="wdh" min="1" max="1.5" step="0.05"><small id="hWdh"></small></div>
+  <div class="feld schalter"><span class="label" id="lEnter" style="margin:0"></span><input type="checkbox" id="enter" role="switch"></div>
+  <div class="feld schalter"><span class="label" id="lSpeichern" style="margin:0"></span><input type="checkbox" id="speichern" role="switch"></div>
+  <div class="knoepfe">
+    <button class="knopf" id="standard" type="button"></button>
+    <button class="knopf gefahr" id="allesWeg" type="button"></button>
+    <button class="knopf haupt-k" id="fertig" type="button"></button>
+  </div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  var T = {
+    en: { newChat: 'New chat', send: 'Send', stop: 'Stop', ph: 'Write a message…', you: 'You', again: 'Try again', copy: 'Copy', copied: 'Copied',
+          hello: 'Hello, I am Oskaron Nano.', sub: 'A small model that runs on your computer. Ask in English, German, French, Spanish, Italian or Portuguese.',
+          note: 'Runs entirely on your computer. Nano is small and makes mistakes, so check important answers.',
+          err: 'No answer from the model. Is Oskaron still running in the terminal?',
+          settings: 'Settings', lang: 'Language', system: 'System message', systemHint: 'Instructions for every answer, for example “Answer briefly and in German.” Nano was trained without system messages, so it follows them only partly.',
+          temp: 'Creativity', tempHint: 'Low: focused and repeatable. High: more varied, but more mistakes. Recommended: 0.7.',
+          len: 'Maximum answer length', lenHint: 'In tokens (about ¾ of a word each). Nano can remember about 2,000 tokens in total.',
+          rep: 'Avoid repetition', repHint: 'Higher values stop Nano from repeating itself. Recommended: 1.1.',
+          enter: 'Send with Enter (Shift+Enter for a new line)', keep: 'Keep chat history on this computer',
+          reset: 'Reset settings', delAll: 'Delete all chats', done: 'Done', confirmAll: 'Delete all chats? This cannot be undone.',
+          del: 'Delete chat', today: 'Today', earlier: 'Earlier', none: 'No chats yet.', sysOn: 'System message on', tokens: 'tokens', menu: 'Show chats', hide: 'Hide chats', untitled: 'New chat' },
+    de: { newChat: 'Neuer Chat', send: 'Senden', stop: 'Stopp', ph: 'Nachricht schreiben…', you: 'Du', again: 'Nochmal', copy: 'Kopieren', copied: 'Kopiert',
+          hello: 'Hallo, ich bin Oskaron Nano.', sub: 'Ein kleines Modell, das auf deinem Computer läuft. Frag auf Deutsch, Englisch, Französisch, Spanisch, Italienisch oder Portugiesisch.',
+          note: 'Läuft komplett auf deinem Computer. Nano ist klein und macht Fehler, prüfe wichtige Antworten.',
+          err: 'Keine Antwort vom Modell. Läuft Oskaron noch im Terminal?',
+          settings: 'Einstellungen', lang: 'Sprache', system: 'Systemnachricht', systemHint: 'Anweisung für jede Antwort, zum Beispiel „Antworte kurz und auf Deutsch.“ Nano wurde ohne Systemnachrichten trainiert und befolgt sie nur teilweise.',
+          temp: 'Kreativität', tempHint: 'Niedrig: genauer und wiederholbar. Hoch: abwechslungsreicher, aber mehr Fehler. Empfohlen: 0,7.',
+          len: 'Maximale Antwortlänge', lenHint: 'In Tokens (je etwa ¾ Wort). Nano kann sich insgesamt etwa 2.000 Tokens merken.',
+          rep: 'Wiederholungen vermeiden', repHint: 'Höhere Werte verhindern, dass Nano sich wiederholt. Empfohlen: 1,1.',
+          enter: 'Mit Enter senden (Umschalt+Enter für neue Zeile)', keep: 'Chatverlauf auf diesem Computer speichern',
+          reset: 'Einstellungen zurücksetzen', delAll: 'Alle Chats löschen', done: 'Fertig', confirmAll: 'Alle Chats löschen? Das lässt sich nicht rückgängig machen.',
+          del: 'Chat löschen', today: 'Heute', earlier: 'Früher', none: 'Noch keine Chats.', sysOn: 'Systemnachricht an', tokens: 'Tokens', menu: 'Chats zeigen', hide: 'Chats ausblenden', untitled: 'Neuer Chat' },
+    fr: { newChat: 'Nouvelle discussion', send: 'Envoyer', stop: 'Arrêter', ph: 'Écrire un message…', you: 'Vous', again: 'Réessayer', copy: 'Copier', copied: 'Copié',
+          hello: 'Bonjour, je suis Oskaron Nano.', sub: 'Un petit modèle qui fonctionne sur votre ordinateur. Posez vos questions en français, anglais, allemand, espagnol, italien ou portugais.',
+          note: 'Fonctionne entièrement sur votre ordinateur. Nano est petit et fait des erreurs : vérifiez les réponses importantes.',
+          err: 'Pas de réponse du modèle. Oskaron tourne-t-il encore dans le terminal ?',
+          settings: 'Réglages', lang: 'Langue', system: 'Message système', systemHint: 'Consigne pour chaque réponse, par exemple « Réponds brièvement en français. » Nano a été entraîné sans messages système et ne les suit qu’en partie.',
+          temp: 'Créativité', tempHint: 'Bas : précis et reproductible. Haut : plus varié, mais plus d’erreurs. Recommandé : 0,7.',
+          len: 'Longueur maximale de la réponse', lenHint: 'En tokens (environ ¾ de mot chacun). Nano retient environ 2 000 tokens au total.',
+          rep: 'Éviter les répétitions', repHint: 'Des valeurs plus hautes empêchent Nano de se répéter. Recommandé : 1,1.',
+          enter: 'Envoyer avec Entrée (Maj+Entrée pour une nouvelle ligne)', keep: 'Garder l’historique sur cet ordinateur',
+          reset: 'Réinitialiser', delAll: 'Supprimer toutes les discussions', done: 'Terminé', confirmAll: 'Supprimer toutes les discussions ? C’est définitif.',
+          del: 'Supprimer la discussion', today: 'Aujourd’hui', earlier: 'Plus tôt', none: 'Aucune discussion.', sysOn: 'Message système actif', tokens: 'tokens', menu: 'Afficher les discussions', hide: 'Masquer les discussions', untitled: 'Nouvelle discussion' },
+    es: { newChat: 'Nuevo chat', send: 'Enviar', stop: 'Detener', ph: 'Escribe un mensaje…', you: 'Tú', again: 'Reintentar', copy: 'Copiar', copied: 'Copiado',
+          hello: 'Hola, soy Oskaron Nano.', sub: 'Un modelo pequeño que funciona en tu ordenador. Pregunta en español, inglés, alemán, francés, italiano o portugués.',
+          note: 'Funciona por completo en tu ordenador. Nano es pequeño y se equivoca: comprueba las respuestas importantes.',
+          err: 'El modelo no responde. ¿Sigue Oskaron en marcha en la terminal?',
+          settings: 'Ajustes', lang: 'Idioma', system: 'Mensaje de sistema', systemHint: 'Instrucción para cada respuesta, por ejemplo «Responde brevemente en español.» Nano se entrenó sin mensajes de sistema y solo los sigue en parte.',
+          temp: 'Creatividad', tempHint: 'Bajo: preciso y repetible. Alto: más variado, pero con más errores. Recomendado: 0,7.',
+          len: 'Longitud máxima de la respuesta', lenHint: 'En tokens (unos ¾ de palabra cada uno). Nano recuerda unos 2.000 tokens en total.',
+          rep: 'Evitar repeticiones', repHint: 'Valores más altos evitan que Nano se repita. Recomendado: 1,1.',
+          enter: 'Enviar con Intro (Mayús+Intro para nueva línea)', keep: 'Guardar el historial en este ordenador',
+          reset: 'Restablecer ajustes', delAll: 'Borrar todos los chats', done: 'Listo', confirmAll: '¿Borrar todos los chats? No se puede deshacer.',
+          del: 'Borrar chat', today: 'Hoy', earlier: 'Antes', none: 'Aún no hay chats.', sysOn: 'Mensaje de sistema activo', tokens: 'tokens', menu: 'Mostrar chats', hide: 'Ocultar chats', untitled: 'Nuevo chat' },
+    it: { newChat: 'Nuova chat', send: 'Invia', stop: 'Ferma', ph: 'Scrivi un messaggio…', you: 'Tu', again: 'Riprova', copy: 'Copia', copied: 'Copiato',
+          hello: 'Ciao, sono Oskaron Nano.', sub: 'Un piccolo modello che funziona sul tuo computer. Chiedi in italiano, inglese, tedesco, francese, spagnolo o portoghese.',
+          note: 'Funziona interamente sul tuo computer. Nano è piccolo e sbaglia: controlla le risposte importanti.',
+          err: 'Nessuna risposta dal modello. Oskaron è ancora in esecuzione nel terminale?',
+          settings: 'Impostazioni', lang: 'Lingua', system: 'Messaggio di sistema', systemHint: 'Istruzione per ogni risposta, ad esempio «Rispondi in breve e in italiano.» Nano è stato addestrato senza messaggi di sistema e li segue solo in parte.',
+          temp: 'Creatività', tempHint: 'Basso: preciso e ripetibile. Alto: più vario, ma con più errori. Consigliato: 0,7.',
+          len: 'Lunghezza massima della risposta', lenHint: 'In token (circa ¾ di parola ciascuno). Nano ricorda circa 2.000 token in tutto.',
+          rep: 'Evitare ripetizioni', repHint: 'Valori più alti impediscono a Nano di ripetersi. Consigliato: 1,1.',
+          enter: 'Invia con Invio (Maiusc+Invio per andare a capo)', keep: 'Salva la cronologia su questo computer',
+          reset: 'Ripristina impostazioni', delAll: 'Elimina tutte le chat', done: 'Fatto', confirmAll: 'Eliminare tutte le chat? Non si può annullare.',
+          del: 'Elimina chat', today: 'Oggi', earlier: 'Prima', none: 'Ancora nessuna chat.', sysOn: 'Messaggio di sistema attivo', tokens: 'token', menu: 'Mostra chat', hide: 'Nascondi chat', untitled: 'Nuova chat' },
+    pt: { newChat: 'Nova conversa', send: 'Enviar', stop: 'Parar', ph: 'Escreva uma mensagem…', you: 'Você', again: 'Tentar de novo', copy: 'Copiar', copied: 'Copiado',
+          hello: 'Olá, eu sou o Oskaron Nano.', sub: 'Um modelo pequeno que funciona no seu computador. Pergunte em português, inglês, alemão, francês, espanhol ou italiano.',
+          note: 'Funciona inteiramente no seu computador. O Nano é pequeno e erra: verifique as respostas importantes.',
+          err: 'Sem resposta do modelo. O Oskaron ainda está a correr no terminal?',
+          settings: 'Definições', lang: 'Idioma', system: 'Mensagem de sistema', systemHint: 'Instrução para cada resposta, por exemplo «Responde de forma breve e em português.» O Nano foi treinado sem mensagens de sistema e só as segue em parte.',
+          temp: 'Criatividade', tempHint: 'Baixo: preciso e repetível. Alto: mais variado, mas com mais erros. Recomendado: 0,7.',
+          len: 'Comprimento máximo da resposta', lenHint: 'Em tokens (cerca de ¾ de palavra cada). O Nano lembra-se de cerca de 2.000 tokens no total.',
+          rep: 'Evitar repetições', repHint: 'Valores mais altos impedem o Nano de se repetir. Recomendado: 1,1.',
+          enter: 'Enviar com Enter (Shift+Enter para nova linha)', keep: 'Guardar o histórico neste computador',
+          reset: 'Repor definições', delAll: 'Apagar todas as conversas', done: 'Concluído', confirmAll: 'Apagar todas as conversas? Não é possível desfazer.',
+          del: 'Apagar conversa', today: 'Hoje', earlier: 'Antes', none: 'Ainda sem conversas.', sysOn: 'Mensagem de sistema ativa', tokens: 'tokens', menu: 'Mostrar conversas', hide: 'Ocultar conversas', untitled: 'Nova conversa' }
+  };
+  var NAMEN = { en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português' };
+  var STANDARD = { system: '', temperature: 0.7, max_tokens: 700, repeat_penalty: 1.1, enter: true, speichern: true };
+  var MAX_CHARS = 5000;  // 2.048 Tokens Kontext: nur die letzten Nachrichten mitschicken
+
+  var q = new URLSearchParams(location.search);
+  var API = (q.get('api') || '').replace(/\/$/, '') + '/v1/chat/completions';
+  var MODEL = q.get('model') || 'oskaron-nano';
+
+  var $ = function (id) { return document.getElementById(id); };
+  function lesen(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function schreiben(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  var start = lesen('oskaron-lang', null) || (navigator.language || 'en').slice(0, 2);
+  var lang = T[start] ? start : 'en';
+  var einst = Object.assign({}, STANDARD, lesen('oskaron-einst', {}));
+  var chats = einst.speichern ? lesen('oskaron-chats', []) : [];
+  var aktiv = null;      // id des offenen Chats
+  var laeuft = null;     // AbortController der laufenden Antwort
+  var gezeigt = 0;       // wie viele Nachrichten schon gezeichnet sind (nur neue werden animiert)
+
+  var feed = $('feed'), input = $('input'), form = $('form'), sendBtn = $('send'), main = $('main');
+  function t(k) { return T[lang][k]; }
+  function zahl(x, n) { return Number(x).toLocaleString(lang, { minimumFractionDigits: n, maximumFractionDigits: n }); }
+  function chat() { return chats.filter(function (c) { return c.id === aktiv; })[0] || null; }
+  function verlauf() { var c = chat(); return c ? c.messages : []; }
+  function merken() { if (einst.speichern) schreiben('oskaron-chats', chats); }
+
+  /* ---------- Texte ---------- */
+  function texte() {
+    document.documentElement.lang = lang;
+    $('neuText').textContent = t('newChat');
+    $('einstText').textContent = t('settings');
+    $('aufklappen').setAttribute('aria-label', t('menu')); $('zuklappen').setAttribute('aria-label', t('hide'));
+    input.placeholder = t('ph');
+    $('note').textContent = t('note');
+    sendBtn.textContent = laeuft ? t('stop') : t('send');
+    $('einstTitel').textContent = t('settings');
+    $('lSprache').textContent = t('lang'); $('lSystem').textContent = t('system'); $('hSystem').textContent = t('systemHint');
+    $('lTemp').textContent = t('temp'); $('hTemp').textContent = t('tempHint');
+    $('lLaenge').textContent = t('len'); $('hLaenge').textContent = t('lenHint');
+    $('lWdh').textContent = t('rep'); $('hWdh').textContent = t('repHint');
+    $('lEnter').textContent = t('enter'); $('lSpeichern').textContent = t('keep');
+    $('standard').textContent = t('reset'); $('allesWeg').textContent = t('delAll'); $('fertig').textContent = t('done');
+    $('schliessen').setAttribute('aria-label', t('done'));
+    $('sysmarke').textContent = t('sysOn');
+    sprachknoepfe(); werte(); liste(); kopf(); zeichnen(true);
+  }
+
+  /* ---------- Seitenleiste ---------- */
+  function liste() {
+    var nav = $('liste'); nav.innerHTML = '';
+    if (!chats.length) { var l = document.createElement('div'); l.className = 'leer'; l.textContent = t('none'); nav.appendChild(l); return; }
+    var heute = new Date(); heute.setHours(0, 0, 0, 0);
+    var sortiert = chats.slice().sort(function (a, b) { return b.updated - a.updated; });
+    var gruppe = null;
+    sortiert.forEach(function (c) {
+      var g = c.updated >= heute.getTime() ? t('today') : t('earlier');
+      if (g !== gruppe) { gruppe = g; var h = document.createElement('div'); h.className = 'gruppe'; h.textContent = g; nav.appendChild(h); }
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'chat' + (c.id === aktiv ? ' an' : '') + (c.frisch ? ' rein' : '');
+      delete c.frisch;
+      var s = document.createElement('span'); s.textContent = c.title || t('untitled'); b.appendChild(s);
+      b.addEventListener('click', function () { oeffnen(c.id); });
+      var x = document.createElement('span'); x.className = 'weg'; x.setAttribute('role', 'button'); x.tabIndex = 0; x.setAttribute('aria-label', t('del'));
+      x.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+      function weg(e) { e.stopPropagation(); loeschen(c.id); }
+      x.addEventListener('click', weg); x.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') weg(e); });
+      b.appendChild(x);
+      nav.appendChild(b);
+    });
+  }
+  function handy() { return window.innerWidth <= 760; }
+  function oeffnen(id) { if (laeuft) laeuft.abort(); aktiv = id; gezeigt = 0; liste(); kopf(); zeichnen(); if (handy()) seite(false); input.focus(); }
+  function neuerChat() { if (laeuft) laeuft.abort(); aktiv = null; gezeigt = 0; liste(); kopf(); zeichnen(); if (handy()) seite(false); input.focus(); }
+  function loeschen(id) {
+    if (id === aktiv && laeuft) laeuft.abort();
+    chats = chats.filter(function (c) { return c.id !== id; }); merken();
+    if (id === aktiv) { aktiv = null; gezeigt = 0; zeichnen(); }
+    liste(); kopf();
+  }
+  function seite(auf) { document.body.classList.toggle('zu', !auf); if (!handy()) schreiben('oskaron-seite', auf); }
+
+  function kopf() {
+    var c = chat();
+    $('titel').innerHTML = '';
+    var b = document.createElement('b'); b.textContent = c ? (c.title || t('untitled')) : 'Oskaron Nano';
+    $('titel').appendChild(b);
+    $('sysmarke').hidden = !einst.system.trim();
+  }
+
+  /* ---------- Nachrichten ---------- */
+  function knopf(text, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); return b; }
+  function nachricht(m, i, v) {
+    var d = document.createElement('div');
+    d.className = 'msg ' + (m.role === 'user' ? 'user' : m.error ? 'error' : 'bot');
+    var who = document.createElement('div'); who.className = 'who'; who.textContent = m.role === 'user' ? t('you') : 'Oskaron Nano';
+    var tx = document.createElement('div'); tx.className = 'text'; tx.textContent = m.error ? t('err') : m.content;
+    d.appendChild(who); d.appendChild(tx);
+    if (m.role === 'assistant' && i === v.length - 1 && !laeuft) {
+      var tools = document.createElement('div'); tools.className = 'tools';
+      if (!m.error) tools.appendChild(knopf(t('copy'), function (e) {
+        var b = e.currentTarget;
+        if (navigator.clipboard) navigator.clipboard.writeText(m.content).then(function () { b.textContent = t('copied'); setTimeout(function () { b.textContent = t('copy'); }, 1400); });
+      }));
+      tools.appendChild(knopf(t('again'), nochmal));
+      d.appendChild(tools);
+    }
+    return d;
+  }
+  function zeichnen(stumm) {
+    var v = verlauf();
+    feed.innerHTML = '';
+    if (!v.length) {
+      gezeigt = 0;
+      var e = document.createElement('div'); e.className = 'empty';
+      e.innerHTML = '<img src="logo.svg" alt=""><h1></h1><p></p>';
+      e.querySelector('h1').textContent = t('hello');
+      e.querySelector('p').textContent = t('sub');
+      feed.appendChild(e);
+      return;
+    }
+    v.forEach(function (m, i) { var d = nachricht(m, i, v); if (!stumm && i >= gezeigt) d.classList.add('neu'); feed.appendChild(d); });
+    gezeigt = v.length;
+    main.scrollTop = main.scrollHeight;
+  }
+
+  function kontext(v) {
+    var out = [], n = 0;
+    for (var i = v.length - 1; i >= 0; i--) {
+      var m = v[i];
+      if (m.error || !m.content) continue;
+      n += m.content.length;
+      if (n > MAX_CHARS && out.length) break;
+      out.unshift({ role: m.role, content: m.content });
+    }
+    if (einst.system.trim()) out.unshift({ role: 'system', content: einst.system.trim() });
+    return out;
+  }
+
+  function antworten() {
+    var c = chat(); if (!c) return;
+    var nachrichten = kontext(c.messages);
+    var antwort = { role: 'assistant', content: '' };
+    c.messages.push(antwort);
+    laeuft = new AbortController();
+    sendBtn.textContent = t('stop'); sendBtn.classList.add('stop');
+    zeichnen();
+    var feld = feed.lastChild.querySelector('.text');
+    feld.innerHTML = '<span class="denkt" aria-label="…"><i></i><i></i><i></i></span>';
+    var body = { model: MODEL, messages: nachrichten, stream: true, temperature: einst.temperature, top_p: 0.95,
+                 repeat_penalty: einst.repeat_penalty, max_tokens: einst.max_tokens };
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: laeuft.signal })
+      .then(function (r) {
+        if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+        var leser = r.body.getReader(), dec = new TextDecoder(), rest = '';
+        function weiter() {
+          return leser.read().then(function (x) {
+            if (x.done) return;
+            rest += dec.decode(x.value, { stream: true });
+            var zeilen = rest.split('\n'); rest = zeilen.pop();
+            zeilen.forEach(function (z) {
+              z = z.trim();
+              if (z.indexOf('data:') !== 0) return;
+              var daten = z.slice(5).trim();
+              if (daten === '[DONE]') return;
+              try {
+                var j = JSON.parse(daten);
+                var stueck = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+                if (stueck) { antwort.content += stueck; feld.textContent = antwort.content; feld.classList.add('cursor'); main.scrollTop = main.scrollHeight; }
+              } catch (e) {}
+            });
+            return weiter();
+          });
+        }
+        return weiter();
+      })
+      .catch(function (e) { if (e.name !== 'AbortError' && !antwort.content) antwort.error = true; })
+      .then(function () {
+        laeuft = null;
+        antwort.content = antwort.content.trim();
+        if (!antwort.content && !antwort.error) c.messages.pop();
+        c.updated = Date.now(); merken();
+        sendBtn.textContent = t('send'); sendBtn.classList.remove('stop');
+        if (c.id === aktiv) zeichnen();
+        liste(); input.focus();
+      });
+  }
+
+  function senden(text) {
+    text = (text || '').trim();
+    if (!text || laeuft) return;
+    var c = chat();
+    if (!c) {
+      c = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: text.replace(/\s+/g, ' ').slice(0, 48), updated: Date.now(), messages: [], frisch: true };
+      chats.push(c); aktiv = c.id; gezeigt = 0;
+    }
+    c.messages.push({ role: 'user', content: text });
+    input.value = ''; groesse();
+    kopf(); liste();
+    antworten();
+  }
+  function nochmal() {
+    var c = chat(); if (laeuft || !c) return;
+    if (c.messages.length && c.messages[c.messages.length - 1].role === 'assistant') { c.messages.pop(); gezeigt = c.messages.length; }
+    antworten();
+  }
+  function groesse() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+    input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
+  }
+
+  /* ---------- Einstellungen ---------- */
+  function sprachknoepfe() {
+    var box = $('sprachen'); box.innerHTML = '';
+    Object.keys(NAMEN).forEach(function (c) {
+      var b = knopf(NAMEN[c], function () { lang = c; schreiben('oskaron-lang', lang); texte(); });
+      b.setAttribute('aria-pressed', c === lang ? 'true' : 'false'); b.lang = c;
+      box.appendChild(b);
+    });
+  }
+  function werte() {
+    $('system').value = einst.system;
+    $('temp').value = einst.temperature; $('oTemp').textContent = zahl(einst.temperature, 2);
+    $('laenge').value = einst.max_tokens; $('oLaenge').textContent = zahl(einst.max_tokens, 0) + ' ' + t('tokens');
+    $('wdh').value = einst.repeat_penalty; $('oWdh').textContent = zahl(einst.repeat_penalty, 2);
+    $('enter').checked = einst.enter; $('speichern').checked = einst.speichern;
+  }
+  function sichern() { schreiben('oskaron-einst', einst); kopf(); }
+  var zuletzt = null;
+  function panel(auf) {
+    $('panel').hidden = !auf; $('schleier').hidden = !auf;
+    if (auf) { zuletzt = document.activeElement; werte(); $('schliessen').focus(); }
+    else if (zuletzt) zuletzt.focus();
+  }
+  $('system').addEventListener('input', function () { einst.system = this.value; sichern(); });
+  $('temp').addEventListener('input', function () { einst.temperature = +this.value; werte(); sichern(); });
+  $('laenge').addEventListener('input', function () { einst.max_tokens = +this.value; werte(); sichern(); });
+  $('wdh').addEventListener('input', function () { einst.repeat_penalty = +this.value; werte(); sichern(); });
+  $('enter').addEventListener('change', function () { einst.enter = this.checked; sichern(); });
+  $('speichern').addEventListener('change', function () {
+    einst.speichern = this.checked; sichern();
+    if (einst.speichern) merken(); else { try { localStorage.removeItem('oskaron-chats'); } catch (e) {} }
+  });
+  $('standard').addEventListener('click', function () { var s = einst.speichern; einst = Object.assign({}, STANDARD, { speichern: s }); sichern(); werte(); });
+  $('allesWeg').addEventListener('click', function () {
+    if (!confirm(t('confirmAll'))) return;
+    if (laeuft) laeuft.abort();
+    chats = []; aktiv = null; gezeigt = 0; merken(); liste(); kopf(); zeichnen();
+  });
+  $('oeffneEinst').addEventListener('click', function () { panel(true); });
+  $('sysmarke').addEventListener('click', function () { panel(true); setTimeout(function () { $('system').focus(); }, 50); });
+  $('fertig').addEventListener('click', function () { panel(false); });
+  $('schliessen').addEventListener('click', function () { panel(false); });
+  $('schleier').addEventListener('click', function () { panel(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('panel').hidden) panel(false); });
+
+  /* ---------- Bedienung ---------- */
+  form.addEventListener('submit', function (e) { e.preventDefault(); if (laeuft) laeuft.abort(); else senden(input.value); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing && (einst.enter ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); form.requestSubmit(); }
+  });
+  input.addEventListener('input', groesse);
+  $('neu').addEventListener('click', neuerChat);
+  $('aufklappen').addEventListener('click', function () { seite(document.body.classList.contains('zu')); });
+  $('zuklappen').addEventListener('click', function () { seite(false); });
+  $('handySchleier').addEventListener('click', function () { seite(false); });
+
+  seite(!handy() && lesen('oskaron-seite', true));
+  texte();
+  input.focus();
+})();
+</script>
+</body>
+</html>
