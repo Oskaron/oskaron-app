@@ -26,10 +26,10 @@ After that, start it any time with `oskaron` (on Windows in a new window). Stop 
    `~/.oskaron` (Windows: `%LOCALAPPDATA%\Oskaron`). Nothing is installed system-wide, no administrator rights.
 2. Downloads the Oskaron chat page (`index.html`, `logo.svg`) from this repository.
 3. Creates the command `oskaron`. It starts `llama-server` with
-   [Oskaron Nano 1.2](https://huggingface.co/Oskaron/Oskaron-Nano-1.2-GGUF) and opens `http://127.0.0.1:8080`.
+   [Oskaron Nano 300M](https://huggingface.co/Oskaron/Oskaron-Nano-300M-GGUF) and opens `http://127.0.0.1:8080`.
    The model (0.6 GB) is downloaded from Hugging Face on the first start.
 
-The server listens only on your own computer (127.0.0.1). It also offers an OpenAI-compatible API at
+The server listens only on your own computer (127.0.0.1). It also offers a chat API at
 `http://127.0.0.1:8080/v1`.
 
 ## Remove

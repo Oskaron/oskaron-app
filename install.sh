@@ -68,7 +68,7 @@ echo ">>> Starting Oskaron Nano (the first start downloads 0.6 GB) ..."
         i=\$((i + 1)); sleep 1
     done
 ) &
-exec "$SERVER" -hf Oskaron/Oskaron-Nano-1.2-GGUF:BF16 --alias oskaron-nano \\
+exec "$SERVER" -hf Oskaron/Oskaron-Nano-300M-GGUF:BF16 --alias oskaron-nano \\
     --path "$DIR/ui" --host 127.0.0.1 --port "\$PORT" -c 2048 "\$@"
 EOF
 chmod +x "$DIR/oskaron"

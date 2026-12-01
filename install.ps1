@@ -43,7 +43,7 @@
 `$port = if (`$env:OSKARON_PORT) { `$env:OSKARON_PORT } else { '8080' }
 `$url = "http://127.0.0.1:`$port"
 Write-Host '>>> Starting Oskaron Nano (the first start downloads 0.6 GB) ...'
-`$p = Start-Process -FilePath '$server' -ArgumentList @('-hf', 'Oskaron/Oskaron-Nano-1.2-GGUF:BF16', '--alias', 'oskaron-nano', '--path', '"$ui"', '--host', '127.0.0.1', '--port', `$port, '-c', '2048') -NoNewWindow -PassThru
+`$p = Start-Process -FilePath '$server' -ArgumentList @('-hf', 'Oskaron/Oskaron-Nano-300M-GGUF:BF16', '--alias', 'oskaron-nano', '--path', '"$ui"', '--host', '127.0.0.1', '--port', `$port, '-c', '2048') -NoNewWindow -PassThru
 try {
     for (`$i = 0; `$i -lt 900 -and -not `$p.HasExited; `$i++) {
         try { Invoke-RestMethod "`$url/health" -TimeoutSec 2 | Out-Null; Write-Host ">>> Oskaron is ready: `$url  (stop with Ctrl+C)"; if (-not `$env:OSKARON_NO_BROWSER) { Start-Process `$url }; break } catch { Start-Sleep -Seconds 1 }
