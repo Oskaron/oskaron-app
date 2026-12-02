@@ -32,10 +32,23 @@ After that, start it any time with `oskaron` (on Windows in a new window). Stop 
 The server listens only on your own computer (127.0.0.1). It also offers a chat API at
 `http://127.0.0.1:8080/v1`.
 
+## If Windows blocks the program
+
+Some computers only allow signed programs (Smart App Control in Windows 11, AppLocker or rules set by a
+company or school). The llama.cpp programs are not signed, so Windows may refuse to start `llama-server.exe`
+and show a message like "An application control policy has blocked this file".
+
+Then `oskaron` offers [Ollama](https://ollama.com/download) instead, which is signed. If Ollama is missing, it asks
+before it downloads the official Ollama installer (it installs into your user folder). It then downloads
+Oskaron Nano through Ollama and serves the same chat page from the terminal window. You can also choose this
+way yourself at any time with `oskaron --ollama`.
+
+If your computer blocks Ollama as well, an administrator has to allow it. Nothing else we offer can run there.
+
 ## Remove
 
 - macOS: `rm -rf ~/.oskaron ~/.local/bin/oskaron`
-- Windows: delete `%LOCALAPPDATA%\Oskaron` and remove it from your user `Path`.
+- Windows: delete `%LOCALAPPDATA%\Oskaron` and remove it from your user `Path`. If you installed Ollama for it, you can remove it in Windows Settings under Apps.
 
 The downloaded model stays in the local download cache.
 

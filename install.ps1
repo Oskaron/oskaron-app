@@ -7,6 +7,9 @@
 #   - the command "oskaron", which starts Oskaron Nano and opens the chat page in your browser
 # The model (0.6 GB) is downloaded from huggingface.co/Oskaron once, on the first start.
 # Everything runs on your computer. Remove everything by deleting %LOCALAPPDATA%\Oskaron.
+#
+# Some computers only allow signed programs (Smart App Control, AppLocker, company rules). llama.cpp
+# is not signed, so Windows may block it. Then "oskaron" offers Ollama (a signed program) instead.
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -37,22 +40,109 @@
         else { Invoke-WebRequest "$UiBase/$f" -OutFile (Join-Path $ui $f) -UseBasicParsing }
     }
 
-    # 3. The command "oskaron"
-    $start = @"
+    # 3. The command "oskaron" (the script below is written as it is; only the two paths are filled in)
+    $start = @'
 # Starts Oskaron Nano on this computer and opens the chat page. Stop with Ctrl+C.
-`$port = if (`$env:OSKARON_PORT) { `$env:OSKARON_PORT } else { '8080' }
-`$url = "http://127.0.0.1:`$port"
-Write-Host '>>> Starting Oskaron Nano (the first start downloads 0.6 GB) ...'
-`$p = Start-Process -FilePath '$server' -ArgumentList @('-hf', 'Oskaron/Oskaron-Nano-300M-GGUF:BF16', '--alias', 'oskaron-nano', '--path', '"$ui"', '--host', '127.0.0.1', '--port', `$port, '-c', '2048') -NoNewWindow -PassThru
-try {
-    for (`$i = 0; `$i -lt 900 -and -not `$p.HasExited; `$i++) {
-        try { Invoke-RestMethod "`$url/health" -TimeoutSec 2 | Out-Null; Write-Host ">>> Oskaron is ready: `$url  (stop with Ctrl+C)"; if (-not `$env:OSKARON_NO_BROWSER) { Start-Process `$url }; break } catch { Start-Sleep -Seconds 1 }
-    }
-    `$p.WaitForExit()
-} finally {
-    if (-not `$p.HasExited) { Stop-Process -Id `$p.Id -Force }
+# "oskaron --ollama" uses Ollama instead of llama.cpp (for computers that block llama.cpp).
+$Server = '__SERVER__'
+$Ui = '__UI__'
+$Model = 'Oskaron/Oskaron-Nano-300M-GGUF:BF16'
+$port = if ($env:OSKARON_PORT) { $env:OSKARON_PORT } else { '8080' }
+$url = "http://127.0.0.1:$port"
+$ollamaApi = 'http://127.0.0.1:11434'
+$ollamaModel = if ($env:OSKARON_OLLAMA_MODEL) { $env:OSKARON_OLLAMA_MODEL } else { "hf.co/$Model" }
+
+function Find-Ollama {
+    $c = Get-Command ollama -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $p = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    if (Test-Path $p) { return $p }
+    return $null
 }
-"@
+
+function Test-OllamaUp {
+    try { Invoke-RestMethod "$ollamaApi/api/version" -TimeoutSec 2 | Out-Null; return $true } catch { return $false }
+}
+
+function Use-Ollama($why) {
+    if ($why) { Write-Host ">>> $why" }
+    $ollama = Find-Ollama
+    if (-not $ollama) {
+        Write-Host '>>> Ollama is not installed. It is a signed program from ollama.com that Windows normally allows.'
+        if ([Console]::IsInputRedirected) { Write-Host '>>> Install Ollama from https://ollama.com/download and run "oskaron --ollama".'; return }
+        $answer = Read-Host '>>> Download and start the Ollama installer now? It installs into your user folder. (y/n)'
+        if ($answer -notmatch '^(y|j)') { Write-Host '>>> Nothing was installed. You can install Ollama later from https://ollama.com/download and then run "oskaron --ollama".'; return }
+        $setup = Join-Path $env:TEMP 'OllamaSetup.exe'
+        Write-Host '>>> Downloading the Ollama installer from ollama.com ...'
+        Invoke-WebRequest 'https://ollama.com/download/OllamaSetup.exe' -OutFile $setup -UseBasicParsing
+        Write-Host '>>> Starting the Ollama installer. Finish it, then this window continues.'
+        Start-Process -FilePath $setup -Wait
+        Remove-Item $setup -Force -ErrorAction SilentlyContinue
+        $ollama = Find-Ollama
+        if (-not $ollama) { Write-Host '>>> Ollama was not found after the installation. Install it from https://ollama.com/download and run "oskaron --ollama".'; return }
+    }
+    $started = $null
+    if (-not (Test-OllamaUp)) {
+        Write-Host '>>> Starting Ollama ...'
+        $started = Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden -PassThru
+        for ($i = 0; $i -lt 30 -and -not (Test-OllamaUp); $i++) { Start-Sleep -Seconds 1 }
+        if (-not (Test-OllamaUp)) { Write-Host '>>> Ollama did not start.'; if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }; return }
+    }
+    $have = $false
+    try { $have = [bool]((Invoke-RestMethod "$ollamaApi/api/tags").models | Where-Object { $_.name -eq $ollamaModel -or $_.name -eq "$ollamaModel`:latest" }) } catch {}
+    if (-not $have) {
+        Write-Host '>>> Downloading Oskaron Nano with Ollama (0.6 GB, once) ...'
+        & $ollama pull $ollamaModel
+        if ($LASTEXITCODE -ne 0) { Write-Host '>>> The download failed. Check your internet connection and try again.'; return }
+    }
+    # Ollama has no chat page of its own, so the Oskaron page is served from this window
+    $listener = New-Object System.Net.HttpListener
+    $listener.Prefixes.Add("http://127.0.0.1:$port/")
+    try { $listener.Start() } catch { Write-Host ">>> Port $port is in use. Close the other Oskaron window or set OSKARON_PORT to another number."; return }
+    try {
+        $page = "$url/?api=$ollamaApi&model=" + [uri]::EscapeDataString($ollamaModel)
+        Write-Host ">>> Oskaron is ready: $url  (stop with Ctrl+C)"
+        if (-not $env:OSKARON_NO_BROWSER) { Start-Process $page }
+        $types = @{ '/' = @('index.html', 'text/html; charset=utf-8'); '/index.html' = @('index.html', 'text/html; charset=utf-8'); '/logo.svg' = @('logo.svg', 'image/svg+xml') }
+        while ($true) {
+            $task = $listener.GetContextAsync()
+            while (-not $task.AsyncWaitHandle.WaitOne(500)) { }
+            $ctx = $task.Result
+            $hit = $types[$ctx.Request.Url.AbsolutePath]
+            if ($hit) {
+                $bytes = [System.IO.File]::ReadAllBytes((Join-Path $Ui $hit[0]))
+                $ctx.Response.ContentType = $hit[1]
+                $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            } else { $ctx.Response.StatusCode = 404 }
+            $ctx.Response.Close()
+        }
+    } finally {
+        $listener.Stop()
+        if ($started -and -not $started.HasExited) { Stop-Process -Id $started.Id -Force }
+    }
+}
+
+if ($args -contains '--ollama') { Use-Ollama $null; return }
+
+Write-Host '>>> Starting Oskaron Nano (the first start downloads 0.6 GB) ...'
+try {
+    $p = Start-Process -FilePath $Server -ArgumentList @('-hf', $Model, '--alias', 'oskaron-nano', '--path', "`"$Ui`"", '--host', '127.0.0.1', '--port', $port, '-c', '2048') -NoNewWindow -PassThru
+} catch {
+    Use-Ollama ('llama-server.exe could not be started (' + $_.Exception.Message.Trim() + '). Some computers only allow signed programs, and llama.cpp is not signed, so Windows may block it. Oskaron can use Ollama instead.')
+    return
+}
+try {
+    $ready = $false
+    for ($i = 0; $i -lt 900 -and -not $p.HasExited; $i++) {
+        try { Invoke-RestMethod "$url/health" -TimeoutSec 2 | Out-Null; $ready = $true; Write-Host ">>> Oskaron is ready: $url  (stop with Ctrl+C)"; if (-not $env:OSKARON_NO_BROWSER) { Start-Process $url }; break } catch { Start-Sleep -Seconds 1 }
+    }
+    $p.WaitForExit()
+    if (-not $ready) { Write-Host ('>>> llama-server stopped before it was ready (exit code ' + $p.ExitCode + '). If Windows blocked it, run: oskaron --ollama') }
+} finally {
+    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+}
+'@
+    $start = $start.Replace('__SERVER__', $server.Replace("'", "''")).Replace('__UI__', $ui.Replace("'", "''"))
     Set-Content -Path (Join-Path $Dir 'oskaron.ps1') -Value $start -Encoding UTF8
     Set-Content -Path (Join-Path $Dir 'oskaron.cmd') -Value "@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0oskaron.ps1`" %*" -Encoding ASCII
 
