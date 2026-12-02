@@ -27,10 +27,17 @@ After that, start it any time with `oskaron` (on Windows in a new window). Stop 
 2. Downloads the Oskaron chat page (`index.html`, `logo.svg`) from this repository.
 3. Creates the command `oskaron`. It starts `llama-server` with
    [Oskaron Nano 300M](https://huggingface.co/Oskaron/Oskaron-Nano-300M-GGUF) and opens `http://127.0.0.1:8080`.
-   The model (0.6 GB) is downloaded from Hugging Face on the first start.
+   The model (0.6 GB) is downloaded from Hugging Face on the first start. On Windows it is stored in `%LOCALAPPDATA%\Oskaron\models`.
 
 The server listens only on your own computer (127.0.0.1). It also offers a chat API at
 `http://127.0.0.1:8080/v1`.
+
+## A computer that was never prepared
+
+The Windows installer needs Windows 10 or newer (64-bit), about 1.5 GB of free disk space and an internet
+connection. It checks these first and says what is missing. llama.cpp also needs the Microsoft Visual C++
+runtime. If it is missing, `oskaron` asks before it downloads the official runtime from microsoft.com; Windows
+asks for permission to install it. Without it, `oskaron` offers Ollama instead (see below).
 
 ## If Windows blocks the program
 
@@ -50,7 +57,7 @@ If your computer blocks Ollama as well, an administrator has to allow it. Nothin
 - macOS: `rm -rf ~/.oskaron ~/.local/bin/oskaron`
 - Windows: delete `%LOCALAPPDATA%\Oskaron` and remove it from your user `Path`. If you installed Ollama for it, you can remove it in Windows Settings under Apps.
 
-The downloaded model stays in the local download cache.
+On macOS the downloaded model stays in the local download cache. On Windows it is deleted with the folder.
 
 ## License
 
