@@ -148,7 +148,7 @@ function Invoke-Check {
     } else { Write-Check 'fail' 'llama-server.exe' 'not found, run the install command again' }
     try {
         $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction Stop).VerifiedAndReputablePolicyState
-        $txt = switch ($sac) { 0 { 'off' } 1 { 'ON (only signed or well-known programs are allowed)' } 2 { 'evaluation mode' } default { "value $sac" } }
+        $txt = switch ($sac) { $null { 'not active on this Windows' } 0 { 'off' } 1 { 'ON (only signed or well-known programs are allowed)' } 2 { 'evaluation mode' } default { "value $sac" } }
         Write-Check $(if ($sac -eq 1) { 'warn' } else { 'ok' }) 'Smart App Control' $txt
     } catch { Write-Check 'ok' 'Smart App Control' 'not present on this Windows' }
     try {

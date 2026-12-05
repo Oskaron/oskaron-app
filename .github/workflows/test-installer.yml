@@ -24,7 +24,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install, check, start and ask (Windows PowerShell 5.1, like on a normal PC)
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\test-windows.ps1
