@@ -13,7 +13,14 @@ $dir = Join-Path $env:LOCALAPPDATA 'Oskaron'
 $log = Join-Path $env:TEMP 'oskaron-test.log'
 $p = $null
 
+$clock = [Diagnostics.Stopwatch]::StartNew()
 function Step($t) { Write-Host ''; Write-Host "=== $t" }
+# Short results as GitHub annotations: they are public and readable without signing in (the full log is not)
+function Notice($title, $msg) {
+    $m = ([string]$msg) -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+    Write-Host ("::notice title=$title::" + $m)
+    if ($env:GITHUB_STEP_SUMMARY) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ("**$title**`n`n" + '```' + "`n" + $msg + "`n" + '```' + "`n") }
+}
 
 try {
     if (-not $external) {
@@ -26,10 +33,14 @@ try {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "Missing after the installation: $f" }
         }
         if (-not (Get-ChildItem (Join-Path $dir 'llama') -Recurse -Filter 'llama-server.exe')) { throw 'llama-server.exe is missing after the installation.' }
+        Notice '1 Install' ('done after ' + [int]$clock.Elapsed.TotalSeconds + ' s; files present: oskaron.ps1, oskaron.cmd, ui, llama-server.exe')
 
         Step '2. oskaron --check'
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'oskaron.ps1') --check
-        if ($LASTEXITCODE -ne 0) { throw '"oskaron --check" reported a problem on a clean computer.' }
+        $checkOut = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'oskaron.ps1') --check 2>&1 | Out-String).Trim()
+        $checkCode = $LASTEXITCODE
+        Write-Host $checkOut
+        Notice '2 oskaron --check' ("exit code $checkCode`n" + $checkOut)
+        if ($checkCode -ne 0) { throw '"oskaron --check" reported a problem on a clean computer.' }
 
         Step '3. Start (the first start downloads the model, about 0.6 GB)'
         $p = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $dir 'oskaron.ps1') `
@@ -47,12 +58,14 @@ try {
         throw 'The server did not become ready.'
     }
     Write-Host "Server is ready on port $port."
+    Notice '3 Server' ('ready on port ' + $port + ' after ' + [int]$clock.Elapsed.TotalSeconds + ' s in total')
 
     Step '4. Ask a question'
     $body = @{ model = 'oskaron-nano'; messages = @(@{ role = 'user'; content = 'Wer bist du?' }); temperature = 0; max_tokens = 60 } | ConvertTo-Json -Depth 5
     $r = Invoke-RestMethod "http://127.0.0.1:$port/v1/chat/completions" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 180
     $answer = [string]$r.choices[0].message.content
     Write-Host "Answer: $answer"
+    Notice '4 Answer to: Wer bist du?' $answer
     if ([string]::IsNullOrWhiteSpace($answer)) { throw 'The model gave an empty answer.' }
 
     Step '5. The chat page is served'
@@ -61,6 +74,7 @@ try {
     Write-Host 'Chat page: HTTP 200'
     Write-Host ''
     Write-Host 'ALL TESTS PASSED'
+    Notice '5 Result' ('ALL TESTS PASSED after ' + [int]$clock.Elapsed.TotalSeconds + ' s; chat page served with HTTP ' + $page.StatusCode)
 } finally {
     if ($p -and -not $p.HasExited) { & taskkill.exe /T /F /PID $p.Id | Out-Null }
 }
