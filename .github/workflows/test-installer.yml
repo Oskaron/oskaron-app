@@ -1,0 +1,30 @@
+name: Test the installers
+
+# Runs the Windows installer on a fresh Windows computer: install, "oskaron --check", start, ask a question.
+# It runs when an installer changes, on pull requests, by hand, and once a week (to notice changes in
+# llama.cpp or on Hugging Face that break the installation).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'install.ps1'
+      - 'index.html'
+      - '.github/**'
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (fresh computer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, check, start and ask (Windows PowerShell 5.1, like on a normal PC)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\test-windows.ps1

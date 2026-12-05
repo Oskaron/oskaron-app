@@ -65,10 +65,11 @@
     $start = @'
 # Starts Oskaron Nano on this computer and opens the chat page. Stop with Ctrl+C.
 # "oskaron --ollama" uses Ollama instead of llama.cpp (for computers that block llama.cpp).
+# "oskaron --check" tests this computer (Windows, disk space, runtime, program, internet) and changes nothing.
 $Server = '__SERVER__'
 $Ui = '__UI__'
 $Cache = Join-Path (Split-Path $Ui -Parent) 'models'
-$Model = 'Oskaron/Oskaron-Nano-300M-GGUF:BF16'
+$Model = if ($env:OSKARON_MODEL) { $env:OSKARON_MODEL } else { 'Oskaron/Oskaron-Nano-300M-GGUF:BF16' }
 $port = if ($env:OSKARON_PORT) { $env:OSKARON_PORT } else { '8080' }
 $url = "http://127.0.0.1:$port"
 $ollamaApi = 'http://127.0.0.1:11434'
@@ -106,6 +107,70 @@ function Install-Runtime {
 
 function Test-OllamaUp {
     try { Invoke-RestMethod "$ollamaApi/api/version" -TimeoutSec 2 | Out-Null; return $true } catch { return $false }
+}
+
+# "oskaron --check": reads only, changes nothing. The user name is hidden so the output can be sent as it is.
+function Hide-User($t) {
+    $t = [string]$t
+    foreach ($v in @($env:USERPROFILE, $env:USERNAME)) { if ($v -and $v.Length -ge 3) { $t = [regex]::Replace($t, [regex]::Escape($v), '<user>', 'IgnoreCase') } }
+    return $t
+}
+
+function Write-Check($state, $name, $detail) {
+    $mark = switch ($state) { 'ok' { '[ok]  ' } 'warn' { '[!]   ' } default { '[FAIL]' } }
+    Write-Host ($mark + ' ' + $name + ': ' + (Hide-User $detail))
+    if ($state -eq 'fail') { $script:checkFailed++ }
+}
+
+function Invoke-Check {
+    $script:checkFailed = 0
+    Write-Host '>>> Oskaron check. It only reads and changes nothing. Your user name is hidden in the output.'
+    $v = [Environment]::OSVersion.Version
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'ARM64' } elseif ([Environment]::Is64BitOperatingSystem) { 'x64' } else { '32-bit' }
+    Write-Check $(if ($v.Major -ge 10 -and $arch -ne '32-bit') { 'ok' } else { 'fail' }) 'Windows' ("version $v, $arch (needs Windows 10 or newer, 64-bit)")
+    Write-Check $(if ($PSVersionTable.PSVersion.Major -ge 5) { 'ok' } else { 'fail' }) 'PowerShell' ([string]$PSVersionTable.PSVersion)
+    try {
+        $free = (Get-Item (Split-Path $Ui -Parent)).PSDrive.Free
+        Write-Check $(if ($free -ge 1.5GB) { 'ok' } else { 'warn' }) 'Free disk space' ([math]::Round($free / 1GB, 1).ToString() + ' GB (about 1.5 GB are needed for the first start)')
+    } catch { Write-Check 'warn' 'Free disk space' ('could not be read: ' + $_.Exception.Message) }
+    $rt = Test-Runtime
+    Write-Check $(if ($rt) { 'ok' } else { 'fail' }) 'Microsoft Visual C++ runtime' $(if ($rt) { 'found' } else { 'missing (oskaron offers to install it, or use: oskaron --ollama)' })
+    if (Test-Path $Server) {
+        $sig = (Get-AuthenticodeSignature $Server).Status
+        Write-Check 'ok' 'llama-server.exe' ('found, signature: ' + $sig + $(if ($sig -ne 'Valid') { ' (the llama.cpp programs are not signed; only a problem if this computer allows signed programs only)' } else { '' }))
+        if ($rt) {
+            try {
+                $out = (& $Server --version 2>&1 | Select-Object -First 3) -join ' '
+                if ($LASTEXITCODE -eq 0 -or $out -match 'version') { Write-Check 'ok' 'llama-server.exe starts' ($out -replace '\s+', ' ') }
+                else { Write-Check 'fail' 'llama-server.exe starts' ('exit code ' + $LASTEXITCODE + ' ' + $out) }
+            } catch { Write-Check 'fail' 'llama-server.exe starts' ('Windows does not allow it: ' + $_.Exception.Message.Trim() + ' (use: oskaron --ollama)') }
+        } else { Write-Check 'warn' 'llama-server.exe starts' 'not tested, the runtime is missing' }
+    } else { Write-Check 'fail' 'llama-server.exe' 'not found, run the install command again' }
+    try {
+        $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction Stop).VerifiedAndReputablePolicyState
+        $txt = switch ($sac) { 0 { 'off' } 1 { 'ON (only signed or well-known programs are allowed)' } 2 { 'evaluation mode' } default { "value $sac" } }
+        Write-Check $(if ($sac -eq 1) { 'warn' } else { 'ok' }) 'Smart App Control' $txt
+    } catch { Write-Check 'ok' 'Smart App Control' 'not present on this Windows' }
+    try {
+        New-Item -ItemType Directory -Force $Cache | Out-Null
+        $probe = Join-Path $Cache ('probe-' + [guid]::NewGuid().ToString('N') + '.tmp')
+        Set-Content -Path $probe -Value 'x'; Remove-Item $probe -Force
+        Write-Check 'ok' 'Model folder can be written' $Cache
+    } catch { Write-Check 'fail' 'Model folder can be written' ($Cache + ' : ' + $_.Exception.Message.Trim()) }
+    foreach ($h in 'https://github.com', 'https://huggingface.co') {
+        try { $r = Invoke-WebRequest $h -Method Head -UseBasicParsing -TimeoutSec 15; Write-Check 'ok' ('Internet: ' + $h) ('HTTP ' + [int]$r.StatusCode) }
+        catch { Write-Check 'fail' ('Internet: ' + $h) ($_.Exception.Message.Trim() + ' (internet, proxy or firewall)') }
+    }
+    try {
+        $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, [int]$port); $l.Start(); $l.Stop()
+        Write-Check 'ok' ('Port ' + $port) 'free'
+    } catch { Write-Check 'warn' ('Port ' + $port) 'in use. Close the other program or set OSKARON_PORT to another number.' }
+    $o = Find-Ollama
+    if ($o) { $ov = try { (& $o --version 2>&1 | Where-Object { "$_" -match 'version' } | Select-Object -First 1) } catch { 'cannot be started: ' + $_.Exception.Message.Trim() }; Write-Check 'ok' 'Ollama (the fallback)' ("$o $ov") }
+    else { Write-Check 'warn' 'Ollama (the fallback)' 'not installed (oskaron offers to install it if llama.cpp is blocked)' }
+    Write-Host ''
+    if ($script:checkFailed -eq 0) { Write-Host '>>> Nothing is in the way. If it still does not work, send this whole output with your question to oskaron.ai@gmail.com.' }
+    else { Write-Host ('>>> ' + $script:checkFailed + ' problem(s) found. Send this whole output with your question to oskaron.ai@gmail.com.') }
 }
 
 function Use-Ollama($why) {
@@ -166,6 +231,7 @@ function Use-Ollama($why) {
     }
 }
 
+if ($args -contains '--check') { Invoke-Check; exit ([int]($script:checkFailed -gt 0)) }
 if ($args -contains '--ollama') { Use-Ollama $null; return }
 
 if (-not (Test-Runtime)) {
@@ -176,7 +242,7 @@ if (-not (Test-Runtime)) {
 }
 Write-Host '>>> Starting Oskaron Nano (the first start downloads 0.6 GB) ...'
 # The model is stored in the Oskaron folder, not in the user's .cache folder (which some computers do not allow writing to)
-try { New-Item -ItemType Directory -Force $Cache | Out-Null; $env:LLAMA_CACHE = $Cache } catch {}
+if (-not $env:LLAMA_CACHE) { try { New-Item -ItemType Directory -Force $Cache | Out-Null; $env:LLAMA_CACHE = $Cache } catch {} }
 try {
     $p = Start-Process -FilePath $Server -ArgumentList @('-hf', $Model, '--alias', 'oskaron-nano', '--path', "`"$Ui`"", '--host', '127.0.0.1', '--port', $port, '-c', '2048') -NoNewWindow -PassThru
     $null = $p.Handle   # keeps the exit code readable after the program ends

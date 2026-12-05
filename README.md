@@ -32,6 +32,12 @@ After that, start it any time with `oskaron` (on Windows in a new window). Stop 
 The server listens only on your own computer (127.0.0.1). It also offers a chat API at
 `http://127.0.0.1:8080/v1`.
 
+## It does not work?
+
+On Windows, run `oskaron --check`. It tests Windows, free disk space, the Microsoft runtime, the program
+itself, the model folder and the internet connection, and says what is in the way. It only reads and changes
+nothing. Your Windows user name is hidden in the output, so you can send it as it is with your question.
+
 ## A computer that was never prepared
 
 The Windows installer needs Windows 10 or newer (64-bit), about 1.5 GB of free disk space and an internet
